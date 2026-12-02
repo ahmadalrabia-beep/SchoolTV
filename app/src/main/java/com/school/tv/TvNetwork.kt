@@ -35,14 +35,12 @@ object TvNetwork {
                             } else if (line.startsWith("BIND|")) {
                                 val p = line.split("|")
                                 if (p.size >= 3) {
-                                    val url = p[1].trim()
-                                    val id = p[2].trim().toIntOrNull() ?: 1
-                                    val name = if (p.size >= 4) p[3].trim() else "فصل رقم $id"
-                                    onBind(url, id, name)
+                                    onBind(p[1].trim(), p[2].trim().toIntOrNull() ?: 1, if (p.size >= 4) p[3].trim() else "فصل")
                                     writer.write("BOUND_OK\n"); writer.flush()
                                 }
                             } else if (line.startsWith("UNBIND")) {
                                 onUnbind()
+                                writer.write("UNBOUND_OK\n"); writer.flush()
                             }
                             client.close()
                         } catch (_: Exception) {}
@@ -52,10 +50,12 @@ object TvNetwork {
         }
     }
 
+    // تعيد "UNREGISTERED" إذا تم حذف الشاشة من السيرفر (404)
     fun fetchStatus(urlStr: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.connectTimeout = 2500
         conn.readTimeout = 2500
+        if (conn.responseCode == 404) return "UNREGISTERED"
         return conn.inputStream.bufferedReader().readText()
     }
 }
