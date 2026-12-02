@@ -19,6 +19,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
+    private val appVersion = "v3.2"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -50,13 +51,16 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putString("serverUrl", url).putInt("classId", id).putString("className", name).apply()
                 handler.post { classNameText.text = name; waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
             },
-            onUnbind = {
-                serverUrl = ""; prefs.edit().clear().apply()
-                handler.post { player?.stop(); hideAll(); waitLayout.visibility = View.VISIBLE }
-            }
+            onUnbind = { resetToWait() }
         )
         startClock()
         startPolling()
+    }
+
+    private fun resetToWait() {
+        serverUrl = ""
+        getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().clear().apply()
+        handler.post { player?.stop(); hideAll(); waitLayout.visibility = View.VISIBLE }
     }
 
     private fun setupUI() {
@@ -67,7 +71,7 @@ class MainActivity : AppCompatActivity() {
             visibility = if (serverUrl.isEmpty()) View.VISIBLE else View.GONE
         }
         val titleWait = TextView(this).apply {
-            text = "شاشة العرض المدرسية الذكية\nفي انتظار الربط من غرفة التحكم"
+            text = "شاشة العرض المدرسية الذكية ($appVersion)\nفي انتظار الربط من غرفة التحكم"
             textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(20, 10, 20, 30)
         }
         ipBannerText = TextView(this).apply {
@@ -86,7 +90,7 @@ class MainActivity : AppCompatActivity() {
         }
         clockText = TextView(this).apply { textSize = 76f; setTextColor(Color.parseColor("#38BDF8")); gravity = Gravity.CENTER; setPadding(0, 35, 0, 35) }
         statusTipText = TextView(this).apply {
-            text = "⏳ جاري التحقق من الاتصال بالسيرفر المحلي..."; textSize = 20f; setTextColor(Color.parseColor("#FBBF24"))
+            text = "⏳ جاري التحقق من الاتصال ($appVersion)..."; textSize = 20f; setTextColor(Color.parseColor("#FBBF24"))
             gravity = Gravity.CENTER; setPadding(30, 12, 30, 12); setBackgroundColor(Color.parseColor("#1E293B"))
         }
         idleLayout.addView(classNameText); idleLayout.addView(clockText); idleLayout.addView(statusTipText)
@@ -119,17 +123,19 @@ class MainActivity : AppCompatActivity() {
                 if (serverUrl.isNotEmpty()) {
                     thread {
                         try {
-                            val obj = JSONObject(TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1"))
+                            val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
+                            if (res == "UNREGISTERED") { resetToWait(); return@thread }
+                            val obj = JSONObject(res)
                             val updated = obj.getLong("updated_at")
                             val cname = obj.getString("name")
                             handler.post {
                                 classNameText.text = cname
-                                statusTipText.text = "● متصل بالسيرفر المحلي بنجاح — بانتظار الإرسال..."
+                                statusTipText.text = "● متصل بالسيرفر بنجاح ($appVersion) — بانتظار الإرسال..."
                                 statusTipText.setTextColor(Color.parseColor("#4ADE80"))
                                 if (updated != lastUpdated) { lastUpdated = updated; render(obj.getString("mode"), obj.getString("content")) }
                             }
                         } catch (_: Exception) {
-                            handler.post { statusTipText.text = "⚠ تعذر الوصول للسيرفر ($serverUrl)"; statusTipText.setTextColor(Color.parseColor("#F87171")) }
+                            handler.post { statusTipText.text = "⚠ تعذر الوصول للسيرفر ($appVersion)"; statusTipText.setTextColor(Color.parseColor("#F87171")) }
                         }
                     }
                 }
