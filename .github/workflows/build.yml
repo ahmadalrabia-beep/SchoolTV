@@ -33,9 +33,10 @@ jobs:
           png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
           open("app/src/main/res/drawable/app_icon.png", "wb").write(png)
           '
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          NS=$(printf '\x68\x74\x74\x70\x3a\x2f\x2f\x73\x63\x68\x65\x6d\x61\x73\x2e\x61\x6e\x64\x72\x6f\x69\x64\x2e\x63\x6f\x6d\x2f\x61\x70\x6b\x2f\x72\x65\x73\x2f\x61\x6e\x64\x72\x6f\x69\x64')
+          cat << EOF > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="ANDROID_NS">
+          <manifest xmlns:android="$NS">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -58,7 +59,6 @@ jobs:
               </application>
           </manifest>
           EOF
-          sed -i 's|ANDROID_NS|ht''tp://://android.com|g' app/src/main/AndroidManifest.xml
           keytool -genkeypair -v -keystore fixed_debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=SchoolTV,O=School,C=SA"
           mkdir -p ~/.android
           cp fixed_debug.keystore ~/.android/debug.keystore
