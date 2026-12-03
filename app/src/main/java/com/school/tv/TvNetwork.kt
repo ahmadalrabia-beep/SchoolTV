@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.URL
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 object TvNetwork {
@@ -19,6 +20,44 @@ object TvNetwork {
             }
         } catch (_: Exception) {}
         return "غير متصل بالشبكة"
+    }
+
+    // اكتشاف السيرفر تلقائياً من البوكس عبر مسح الشبكة المحلية
+    fun autoDiscoverServer(onFound: (String, Int, String) -> Unit) {
+        thread {
+            while (true) {
+                val myIp = getDeviceIP()
+                if (myIp.contains(".")) {
+                    val prefix = myIp.substringBeforeLast(".") + "."
+                    val pool = Executors.newFixedThreadPool(30)
+                    var found = false
+                    for (i in 1..254) {
+                        val targetIp = prefix + i
+                        if (targetIp == myIp) continue
+                        pool.execute {
+                            if (found) return@execute
+                            try {
+                                val conn = URL("http://$targetIp/hello").openConnection() as HttpURLConnection
+                                conn.connectTimeout = 600
+                                conn.readTimeout = 600
+                                val res = conn.inputStream.bufferedReader().readText()
+                                if (res.startsWith("SCHOOL_SERVER_OK|")) {
+                                    found = true
+                                    val p = res.split("|")
+                                    val id = p.getOrNull(1)?.toIntOrNull() ?: 1
+                                    val name = p.getOrNull(2) ?: "شاشة ($id)"
+                                    onFound("http://$targetIp", id, name)
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+                    pool.shutdown()
+                    while (!pool.isTerminated) Thread.sleep(200)
+                    if (found) break
+                }
+                Thread.sleep(4000)
+            }
+        }
     }
 
     fun startBindListener(onBind: (String, Int, String) -> Unit, onUnbind: () -> Unit) {
