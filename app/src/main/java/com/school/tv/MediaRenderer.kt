@@ -1,7 +1,10 @@
 package com.school.tv
 
+import android.graphics.Bitmap
 import android.view.View
+import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -52,9 +55,14 @@ object MediaRenderer {
             "live" -> {
                 if (content.contains("youtube.com") || content.contains("youtu.be")) {
                     val vid = extractYouTubeId(content)
-                    val html = "<html><body style='margin:0;background:#000'><iframe width='100%' height='100%' src='https://youtube.com' frameborder='0' allow='autoplay; fullscreen' allowfullscreen></iframe></body></html>"
+                    webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                    webView.webChromeClient = object : WebChromeClient() {
+                        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                    }
+                    webView.webViewClient = WebViewClient()
                     webView.visibility = View.VISIBLE
-                    webView.loadDataWithBaseURL("https://youtube.com", html, "text/html", "UTF-8", null)
+                    val embedUrl = "https://youtube.com"
+                    webView.loadUrl(embedUrl, mapOf("Referer" to "https://youtube.com"))
                 } else {
                     playerView.visibility = View.VISIBLE
                     player?.setMediaItem(MediaItem.fromUri(content))
