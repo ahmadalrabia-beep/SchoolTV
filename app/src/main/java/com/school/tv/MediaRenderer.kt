@@ -15,10 +15,12 @@ import com.bumptech.glide.Glide
 
 object MediaRenderer {
     fun extractYouTubeId(url: String): String {
+        val clean = url.trim()
         return when {
-            url.contains("v=") -> url.substringAfter("v=").substringBefore("&")
-            url.contains("youtu.be/") -> url.substringAfter("youtu.be/").substringBefore("?")
-            url.contains("/live/") -> url.substringAfter("/live/").substringBefore("?")
+            clean.contains("v=") -> clean.substringAfter("v=").substringBefore("&").substringBefore("#")
+            clean.contains("youtu.be/") -> clean.substringAfter("youtu.be/").substringBefore("?").substringBefore("&")
+            clean.contains("/live/") -> clean.substringAfter("/live/").substringBefore("?").substringBefore("&")
+            clean.contains("/embed/") -> clean.substringAfter("/embed/").substringBefore("?").substringBefore("&")
             else -> ""
         }
     }
@@ -55,14 +57,19 @@ object MediaRenderer {
             "live" -> {
                 if (content.contains("youtube.com") || content.contains("youtu.be")) {
                     val vid = extractYouTubeId(content)
+                    val targetUrl = if (vid.isNotEmpty()) "https://youtube.com" else content.trim()
                     webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
                     webView.webChromeClient = object : WebChromeClient() {
                         override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
                     }
-                    webView.webViewClient = WebViewClient()
+                    webView.webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            val js = "setTimeout(function(){ var v=document.querySelector('video'); if(v){ v.muted=false; v.play(); } var fs=document.querySelector('.ytp-fullscreen-button'); if(fs) fs.click(); }, 1800);"
+                            view?.evaluateJavascript(js, null)
+                        }
+                    }
                     webView.visibility = View.VISIBLE
-                    val embedUrl = "https://youtube.com"
-                    webView.loadUrl(embedUrl, mapOf("Referer" to "https://youtube.com"))
+                    webView.loadUrl(targetUrl)
                 } else {
                     playerView.visibility = View.VISIBLE
                     player?.setMediaItem(MediaItem.fromUri(content))
