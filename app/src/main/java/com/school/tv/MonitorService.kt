@@ -1,0 +1,79 @@
+package com.school.tv
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+class MonitorService : Service() {
+    @Volatile private var running = true
+    private var lastUpdated: Long = -1
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        }
+        val notif = NotificationCompat.Builder(this, "school_tv")
+            .setContentTitle("مدرسة دار الحكمة الثانوية")
+            .setContentText("متصل بالسيرفر المحلي...")
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .build()
+        startForeground(1, notif)
+
+        thread {
+            while (running) {
+                try {
+                    val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+                    val serverUrl = prefs.getString("serverUrl", "") ?: ""
+                    val classId = prefs.getInt("classId", 1)
+                    if (serverUrl.isNotEmpty()) {
+                        val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
+                        if (res == "UNREGISTERED") {
+                            prefs.edit().clear().apply()
+                            val i = Intent(this, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) }
+                            startActivity(i)
+                        } else {
+                            val obj = JSONObject(res)
+                            val updated = obj.getLong("updated_at")
+                            val mode = obj.getString("mode")
+                            val content = obj.getString("content").trim()
+                            prefs.edit().putString("lastName", obj.getString("name")).putBoolean("isOnline", true).apply()
+
+                            if (updated != lastUpdated) {
+                                lastUpdated = updated
+                                if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
+                                    val yt = Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                    }
+                                    startActivity(yt)
+                                } else {
+                                    val back = Intent(this, MainActivity::class.java).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        putExtra("force_render", true)
+                                        putExtra("mode", mode)
+                                        putExtra("content", content)
+                                    }
+                                    startActivity(back)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().putBoolean("isOnline", false).apply()
+                }
+                Thread.sleep(2000)
+            }
+        }
+    }
+
+    override fun onDestroy() { running = false; super.onDestroy() }
+    override fun onBind(intent: Intent?): IBinder? = null
+}
