@@ -1,10 +1,9 @@
 package com.school.tv
 
-import android.graphics.Bitmap
+import android.content.Intent
+import android.net.Uri
 import android.view.View
-import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -14,22 +13,12 @@ import androidx.media3.ui.PlayerView
 import com.bumptech.glide.Glide
 
 object MediaRenderer {
-    fun extractYouTubeId(url: String): String {
-        val clean = url.trim()
-        return when {
-            clean.contains("v=") -> clean.substringAfter("v=").substringBefore("&").substringBefore("#")
-            clean.contains("youtu.be/") -> clean.substringAfter("youtu.be/").substringBefore("?").substringBefore("&")
-            clean.contains("/live/") -> clean.substringAfter("/live/").substringBefore("?").substringBefore("&")
-            clean.contains("/embed/") -> clean.substringAfter("/embed/").substringBefore("?").substringBefore("&")
-            else -> ""
-        }
-    }
-
     fun render(
         mode: String, content: String, serverUrl: String,
         idleLayout: LinearLayout, msgLayout: LinearLayout, msgText: TextView,
         imageView: ImageView, playerView: PlayerView, webView: WebView, player: ExoPlayer?
     ) {
+        val ctx = idleLayout.context
         when (mode) {
             "idle" -> idleLayout.visibility = View.VISIBLE
             "text" -> {
@@ -51,28 +40,22 @@ object MediaRenderer {
                     }
                 } else {
                     imageView.visibility = View.VISIBLE
-                    Glide.with(imageView.context).load(url).into(imageView)
+                    Glide.with(ctx).load(url).into(imageView)
                 }
             }
             "live" -> {
-                if (content.contains("youtube.com") || content.contains("youtu.be")) {
-                    val vid = extractYouTubeId(content)
-                    val targetUrl = if (vid.isNotEmpty()) "https://youtube.com" else content.trim()
-                    webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-                    webView.webChromeClient = object : WebChromeClient() {
-                        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                    }
-                    webView.webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            val js = "setTimeout(function(){ var v=document.querySelector('video'); if(v){ v.muted=false; v.play(); } var fs=document.querySelector('.ytp-fullscreen-button'); if(fs) fs.click(); }, 1800);"
-                            view?.evaluateJavascript(js, null)
+                val cleanUrl = content.trim()
+                if (cleanUrl.contains("youtube.com") || cleanUrl.contains("youtu.be")) {
+                    idleLayout.visibility = View.VISIBLE
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                    }
-                    webView.visibility = View.VISIBLE
-                    webView.loadUrl(targetUrl)
+                        ctx.startActivity(intent)
+                    } catch (_: Exception) {}
                 } else {
                     playerView.visibility = View.VISIBLE
-                    player?.setMediaItem(MediaItem.fromUri(content))
+                    player?.setMediaItem(MediaItem.fromUri(cleanUrl))
                     player?.prepare(); player?.play()
                 }
             }
