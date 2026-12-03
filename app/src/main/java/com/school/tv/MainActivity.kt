@@ -22,7 +22,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v4.0"
+    private val appVersion = "v4.1"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -53,22 +53,46 @@ class MainActivity : AppCompatActivity() {
         savedName = prefs.getString("className", "فصل رقم $classId") ?: "فصل رقم $classId"
 
         setupUI()
+
         TvNetwork.startBindListener(
-            onBind = { url, id, name ->
-                serverUrl = url; classId = id; savedName = name; lastUpdated = -1
-                prefs.edit().putString("serverUrl", url).putInt("classId", id).putString("className", name).apply()
-                handler.post { classNameText.text = name; waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
-            },
+            onBind = { url, id, name -> applyBind(url, id, name) },
             onUnbind = { resetToWait() }
         )
+
+        if (serverUrl.isEmpty()) {
+            TvNetwork.autoDiscoverServer { url, id, name -> applyBind(url, id, name) }
+        }
+
         startClock()
         startPolling()
+    }
+
+    private fun applyBind(url: String, id: Int, name: String) {
+        serverUrl = url
+        classId = id
+        savedName = name
+        lastUpdated = -1
+        getSharedPreferences("SchoolTV", MODE_PRIVATE).edit()
+            .putString("serverUrl", url)
+            .putInt("classId", id)
+            .putString("className", name)
+            .apply()
+        handler.post {
+            classNameText.text = name
+            waitLayout.visibility = View.GONE
+            idleLayout.visibility = View.VISIBLE
+        }
     }
 
     private fun resetToWait() {
         serverUrl = ""
         getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().clear().apply()
-        handler.post { stopAllMedia(); hideAll(); waitLayout.visibility = View.VISIBLE }
+        handler.post {
+            stopAllMedia()
+            hideAll()
+            waitLayout.visibility = View.VISIBLE
+        }
+        TvNetwork.autoDiscoverServer { url, id, name -> applyBind(url, id, name) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -82,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         }
         val schoolHeaderWait = SchoolTheme.makeBadge(this, "مدرسة دار الحكمة الثانوية بالقطيف ($appVersion)", "#1E3A8A", 24f)
         val titleWait = TextView(this).apply {
-            text = "شاشة العرض الذكية — في انتظار الربط من غرفة التحكم"
+            text = "جاري البحث التلقائي عن سيرفر المدرسة للربط..."
             textSize = 24f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(20, 25, 20, 25)
         }
         ipBannerText = SchoolTheme.makeBadge(this, "IP الشاشة:  " + TvNetwork.getDeviceIP(), "#0F172A", 38f)
