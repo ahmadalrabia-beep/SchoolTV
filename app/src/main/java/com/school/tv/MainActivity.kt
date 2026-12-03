@@ -3,9 +3,12 @@ package com.school.tv
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.webkit.WebView
@@ -13,14 +16,12 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
-import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v4.2"
+    private val appVersion = "v5.0"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -33,49 +34,62 @@ class MainActivity : AppCompatActivity() {
     private lateinit var imageView: ImageView
     private lateinit var playerView: PlayerView
     private var player: ExoPlayer? = null
-
     private val handler = Handler(Looper.getMainLooper())
-    private var lastUpdated: Long = -1
-    private var serverUrl = ""
-    private var classId = 1
-    private var savedName = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SchoolTheme.initTTS(this)
 
-        val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-        serverUrl = prefs.getString("serverUrl", "") ?: ""
-        classId = prefs.getInt("classId", 1)
-        savedName = prefs.getString("className", "فصل رقم $classId") ?: "فصل رقم $classId"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {}
+        }
 
-        setupUI()
+        val svc = Intent(this, MonitorService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+
+        val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+        setupUI(prefs.getString("serverUrl", "") ?: "", prefs.getString("className", "فصل 1") ?: "فصل 1")
+
         TvNetwork.startBindListener(
-            onBind = { url, id, name -> applyBind(url, id, name) },
-            onUnbind = { resetToWait() }
+            onBind = { url, id, name ->
+                prefs.edit().putString("serverUrl", url).putInt("classId", id).putString("className", name).apply()
+                handler.post { classNameText.text = "🏫 $name"; waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
+            },
+            onUnbind = {
+                prefs.edit().clear().apply()
+                handler.post { player?.stop(); hideAll(); waitLayout.visibility = View.VISIBLE }
+            }
         )
-        if (serverUrl.isEmpty()) {
-            TvNetwork.autoDiscoverServer { url, id, name -> applyBind(url, id, name) }
+
+        if ((prefs.getString("serverUrl", "") ?: "").isEmpty()) {
+            TvNetwork.autoDiscoverServer { url, id, name ->
+                prefs.edit().putString("serverUrl", url).putInt("classId", id).putString("className", name).apply()
+                handler.post { classNameText.text = "🏫 $name"; waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
+            }
         }
         startClock()
-        startPolling()
+        handleIntent(intent)
     }
 
-    private fun applyBind(url: String, id: Int, name: String) {
-        serverUrl = url; classId = id; savedName = name; lastUpdated = -1
-        getSharedPreferences("SchoolTV", MODE_PRIVATE).edit()
-            .putString("serverUrl", url).putInt("classId", id).putString("className", name).apply()
-        handler.post { classNameText.text = name; waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
     }
 
-    private fun resetToWait() {
-        serverUrl = ""
-        getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().clear().apply()
-        handler.post { player?.stop(); hideAll(); waitLayout.visibility = View.VISIBLE }
-        TvNetwork.autoDiscoverServer { url, id, name -> applyBind(url, id, name) }
+    private fun handleIntent(i: Intent?) {
+        if (i?.getBooleanExtra("force_render", false) == true) {
+            val serverUrl = getSharedPreferences("SchoolTV", MODE_PRIVATE).getString("serverUrl", "") ?: ""
+            val mode = i.getStringExtra("mode") ?: "idle"
+            val content = i.getStringExtra("content") ?: ""
+            player?.stop(); hideAll()
+            MediaRenderer.render(mode, content, serverUrl, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this), player)
+        }
     }
 
-    private fun setupUI() {
+    private fun setupUI(serverUrl: String, savedName: String) {
         val root = FrameLayout(this)
         SchoolTheme.applyLiveGradient(root)
 
@@ -97,14 +111,14 @@ class MainActivity : AppCompatActivity() {
         }
         val topHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(30, 35, 30, 15) }
         val schoolBadge = SchoolTheme.makeBadge(this, "🏫 مدرسة دار الحكمة الثانوية بالقطيف", "#1E3A8A", 22f)
-        classNameText = SchoolTheme.makeBadge(this, savedName, "#047857", 24f)
+        classNameText = SchoolTheme.makeBadge(this, "🏫 $savedName", "#047857", 24f)
         val spacer = View(this).apply { layoutParams = LinearLayout.LayoutParams(25, 1) }
         topHeader.addView(schoolBadge); topHeader.addView(spacer); topHeader.addView(classNameText)
 
         val centerBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
         clockText = TextView(this).apply { textSize = 84f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setShadowLayer(12f, 0f, 4f, Color.BLACK) }
         dateText = TextView(this).apply { textSize = 24f; setTextColor(Color.parseColor("#BAE6FD")); gravity = Gravity.CENTER; setPadding(0, 10, 0, 25) }
-        statusTipText = TextView(this).apply { text = "⏳ جاري الاتصال بالسيرفر المحلي ($appVersion)..."; textSize = 18f; setTextColor(Color.parseColor("#FBBF24")); gravity = Gravity.CENTER; setPadding(25, 10, 25, 10) }
+        statusTipText = TextView(this).apply { text = "● متصل بسيرفر دار الحكمة ($appVersion)"; textSize = 18f; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER; setPadding(25, 10, 25, 10) }
         centerBox.addView(clockText); centerBox.addView(dateText); centerBox.addView(statusTipText)
 
         idleLayout.addView(topHeader); idleLayout.addView(centerBox); idleLayout.addView(SchoolTheme.createMarqueeBanner(this))
@@ -135,45 +149,18 @@ class MainActivity : AppCompatActivity() {
             override fun run() {
                 val now = Date()
                 clockText.text = timeFmt.format(now); dateText.text = dateFmt.format(now)
-                if (serverUrl.isEmpty()) ipBannerText.text = "IP الشاشة:  " + TvNetwork.getDeviceIP()
-                handler.postDelayed(this, 1000)
-            }
-        })
-    }
-
-    private fun startPolling() {
-        handler.post(object : Runnable {
-            override fun run() {
-                if (serverUrl.isNotEmpty()) {
-                    thread {
-                        try {
-                            val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
-                            if (res == "UNREGISTERED") { resetToWait(); return@thread }
-                            val obj = JSONObject(res)
-                            val updated = obj.getLong("updated_at")
-                            val cname = obj.getString("name")
-                            handler.post {
-                                classNameText.text = "🏫 $cname"
-                                statusTipText.text = "● متصل بسيرفر دار الحكمة ($appVersion)"
-                                statusTipText.setTextColor(Color.parseColor("#4ADE80"))
-                                if (updated != lastUpdated) {
-                                    lastUpdated = updated; player?.stop(); hideAll()
-                                    val mode = obj.getString("mode")
-                                    val content = obj.getString("content")
-                                    if (mode != "live" || (!content.contains("youtube.com") && !content.contains("youtu.be"))) {
-                                        startActivity(Intent(this@MainActivity, MainActivity::class.java).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                        })
-                                    }
-                                    MediaRenderer.render(mode, content, serverUrl, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this@MainActivity), player)
-                                }
-                            }
-                        } catch (_: Exception) {
-                            handler.post { statusTipText.text = "⚠ تعذر الوصول للسيرفر ($appVersion)"; statusTipText.setTextColor(Color.parseColor("#F87171")) }
-                        }
-                    }
+                val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+                val url = prefs.getString("serverUrl", "") ?: ""
+                if (url.isEmpty()) {
+                    ipBannerText.text = "IP الشاشة:  " + TvNetwork.getDeviceIP()
+                    if (waitLayout.visibility != View.VISIBLE) { hideAll(); waitLayout.visibility = View.VISIBLE }
+                } else {
+                    classNameText.text = "🏫 " + (prefs.getString("lastName", "فصل") ?: "فصل")
+                    val on = prefs.getBoolean("isOnline", true)
+                    statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ جاري إعادة الاتصال بالسيرفر ($appVersion)"
+                    statusTipText.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#F87171"))
                 }
-                handler.postDelayed(this, 2000)
+                handler.postDelayed(this, 1000)
             }
         })
     }
