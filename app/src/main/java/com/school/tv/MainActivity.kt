@@ -1,6 +1,6 @@
 package com.school.tv
 
-import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -8,9 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,7 +20,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v4.1"
+    private val appVersion = "v4.2"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -34,7 +32,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var msgText: TextView
     private lateinit var imageView: ImageView
     private lateinit var playerView: PlayerView
-    private lateinit var webView: WebView
     private var player: ExoPlayer? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -53,49 +50,31 @@ class MainActivity : AppCompatActivity() {
         savedName = prefs.getString("className", "فصل رقم $classId") ?: "فصل رقم $classId"
 
         setupUI()
-
         TvNetwork.startBindListener(
             onBind = { url, id, name -> applyBind(url, id, name) },
             onUnbind = { resetToWait() }
         )
-
         if (serverUrl.isEmpty()) {
             TvNetwork.autoDiscoverServer { url, id, name -> applyBind(url, id, name) }
         }
-
         startClock()
         startPolling()
     }
 
     private fun applyBind(url: String, id: Int, name: String) {
-        serverUrl = url
-        classId = id
-        savedName = name
-        lastUpdated = -1
+        serverUrl = url; classId = id; savedName = name; lastUpdated = -1
         getSharedPreferences("SchoolTV", MODE_PRIVATE).edit()
-            .putString("serverUrl", url)
-            .putInt("classId", id)
-            .putString("className", name)
-            .apply()
-        handler.post {
-            classNameText.text = name
-            waitLayout.visibility = View.GONE
-            idleLayout.visibility = View.VISIBLE
-        }
+            .putString("serverUrl", url).putInt("classId", id).putString("className", name).apply()
+        handler.post { classNameText.text = name; waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
     }
 
     private fun resetToWait() {
         serverUrl = ""
         getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().clear().apply()
-        handler.post {
-            stopAllMedia()
-            hideAll()
-            waitLayout.visibility = View.VISIBLE
-        }
+        handler.post { player?.stop(); hideAll(); waitLayout.visibility = View.VISIBLE }
         TvNetwork.autoDiscoverServer { url, id, name -> applyBind(url, id, name) }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun setupUI() {
         val root = FrameLayout(this)
         SchoolTheme.applyLiveGradient(root)
@@ -140,21 +119,13 @@ class MainActivity : AppCompatActivity() {
         playerView = PlayerView(this).apply { useController = false; setBackgroundColor(Color.BLACK); visibility = View.GONE }
         player = ExoPlayer.Builder(this).build(); playerView.player = player
 
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.BLACK); visibility = View.GONE
-            settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = WebViewClient(); webChromeClient = WebChromeClient()
-        }
-
-        root.addView(waitLayout); root.addView(idleLayout); root.addView(msgLayout); root.addView(imageView); root.addView(playerView); root.addView(webView)
+        root.addView(waitLayout); root.addView(idleLayout); root.addView(msgLayout); root.addView(imageView); root.addView(playerView)
         setContentView(root)
     }
 
-    private fun stopAllMedia() { player?.stop(); webView.loadUrl("about:blank") }
-
     private fun hideAll() {
         waitLayout.visibility = View.GONE; idleLayout.visibility = View.GONE; msgLayout.visibility = View.GONE
-        imageView.visibility = View.GONE; playerView.visibility = View.GONE; webView.visibility = View.GONE
+        imageView.visibility = View.GONE; playerView.visibility = View.GONE
     }
 
     private fun startClock() {
@@ -186,8 +157,15 @@ class MainActivity : AppCompatActivity() {
                                 statusTipText.text = "● متصل بسيرفر دار الحكمة ($appVersion)"
                                 statusTipText.setTextColor(Color.parseColor("#4ADE80"))
                                 if (updated != lastUpdated) {
-                                    lastUpdated = updated; stopAllMedia(); hideAll()
-                                    MediaRenderer.render(obj.getString("mode"), obj.getString("content"), serverUrl, idleLayout, msgLayout, msgText, imageView, playerView, webView, player)
+                                    lastUpdated = updated; player?.stop(); hideAll()
+                                    val mode = obj.getString("mode")
+                                    val content = obj.getString("content")
+                                    if (mode != "live" || (!content.contains("youtube.com") && !content.contains("youtu.be"))) {
+                                        startActivity(Intent(this@MainActivity, MainActivity::class.java).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        })
+                                    }
+                                    MediaRenderer.render(mode, content, serverUrl, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this@MainActivity), player)
                                 }
                             }
                         } catch (_: Exception) {
