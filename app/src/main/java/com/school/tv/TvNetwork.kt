@@ -22,7 +22,6 @@ object TvNetwork {
         return "غير متصل بالشبكة"
     }
 
-    // اكتشاف السيرفر تلقائياً من البوكس عبر مسح الشبكة المحلية
     fun autoDiscoverServer(onFound: (String, Int, String) -> Unit) {
         thread {
             while (true) {
@@ -38,8 +37,8 @@ object TvNetwork {
                             if (found) return@execute
                             try {
                                 val conn = URL("http://$targetIp/hello").openConnection() as HttpURLConnection
-                                conn.connectTimeout = 600
-                                conn.readTimeout = 600
+                                conn.connectTimeout = 800
+                                conn.readTimeout = 800
                                 val res = conn.inputStream.bufferedReader().readText()
                                 if (res.startsWith("SCHOOL_SERVER_OK|")) {
                                     found = true
@@ -98,8 +97,9 @@ object TvNetwork {
 
     fun fetchStatus(urlStr: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.connectTimeout = 2500
-        conn.readTimeout = 2500
+        conn.setRequestProperty("Connection", "close")
+        conn.connectTimeout = 5000
+        conn.readTimeout = 5000
         if (conn.responseCode == 404) return "UNREGISTERED"
         return conn.inputStream.bufferedReader().readText()
     }
