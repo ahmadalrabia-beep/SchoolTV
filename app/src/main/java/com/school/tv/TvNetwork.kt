@@ -38,8 +38,8 @@ object TvNetwork {
                     var conn: HttpURLConnection? = null
                     try {
                         conn = URL("http://$targetIp:8090/hello").openConnection() as HttpURLConnection
-                        conn.connectTimeout = 500
-                        conn.readTimeout = 500
+                        conn.connectTimeout = 1000
+                        conn.readTimeout = 1000
                         val res = conn.inputStream.bufferedReader().use { it.readText() }
                         if (res.startsWith("SCHOOL_SERVER_OK|") && found.compareAndSet(false, true)) {
                             val p = res.split("|")
