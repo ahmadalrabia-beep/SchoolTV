@@ -21,7 +21,7 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v5.0"
+    private val appVersion = "v5.1"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -30,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dateText: TextView
     private lateinit var statusTipText: TextView
     private lateinit var msgLayout: LinearLayout
+    private lateinit var msgBadge: TextView
     private lateinit var msgText: TextView
     private lateinit var imageView: ImageView
     private lateinit var playerView: PlayerView
@@ -84,6 +85,8 @@ class MainActivity : AppCompatActivity() {
             val serverUrl = getSharedPreferences("SchoolTV", MODE_PRIVATE).getString("serverUrl", "") ?: ""
             val mode = i.getStringExtra("mode") ?: "idle"
             val content = i.getStringExtra("content") ?: ""
+            val sender = i.getStringExtra("sender") ?: "إدارة المدرسة"
+            msgBadge.text = "📢 تنبيه وارد من: $sender"
             player?.stop(); hideAll()
             MediaRenderer.render(mode, content, serverUrl, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this), player)
         }
@@ -125,7 +128,7 @@ class MainActivity : AppCompatActivity() {
 
         msgLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE; setPadding(60, 40, 60, 40) }
         SchoolTheme.applyLiveGradient(msgLayout)
-        val msgBadge = SchoolTheme.makeBadge(this, "📢 تنبيه هام من إدارة مدرسة دار الحكمة", "#DC2626", 24f)
+        msgBadge = SchoolTheme.makeBadge(this, "📢 تنبيه هام من إدارة مدرسة دار الحكمة", "#DC2626", 24f)
         msgText = TextView(this).apply { textSize = 46f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(30, 40, 30, 20) }
         msgLayout.addView(msgBadge); msgLayout.addView(msgText)
 
