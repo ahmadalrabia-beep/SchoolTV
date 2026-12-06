@@ -11,6 +11,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -21,7 +22,7 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v5.5"
+    private val appVersion = "v5.6"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -39,6 +40,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         SchoolTheme.initTTS(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
@@ -88,6 +93,11 @@ class MainActivity : AppCompatActivity() {
             val content = i.getStringExtra("content") ?: ""
             val sender = i.getStringExtra("sender") ?: "إدارة المدرسة"
             msgBadge.text = "📢 تنبيه وارد من: $sender"
+            if (mode == "idle") {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
             player?.stop(); hideAll()
             MediaRenderer.render(mode, content, serverUrl, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this), player)
         }
