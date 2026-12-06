@@ -22,7 +22,7 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v5.6"
+    private val appVersion = "v5.8"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
