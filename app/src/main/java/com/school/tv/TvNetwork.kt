@@ -24,38 +24,36 @@ object TvNetwork {
 
     fun autoDiscoverServer(onFound: (String, Int, String) -> Unit) {
         thread {
-            while (true) {
-                val myIp = getDeviceIP()
-                if (myIp.contains(".")) {
-                    val prefix = myIp.substringBeforeLast(".") + "."
-                    val pool = Executors.newFixedThreadPool(35)
-                    var found = false
-                    for (i in 1..254) {
-                        val targetIp = prefix + i
-                        if (targetIp == myIp) continue
-                        pool.execute {
-                            if (found) return@execute
-                            try {
-                                val conn = URL("http://$targetIp:8090/hello").openConnection() as HttpURLConnection
-                                conn.connectTimeout = 700
-                                conn.readTimeout = 700
-                                val res = conn.inputStream.bufferedReader().readText()
-                                if (res.startsWith("SCHOOL_SERVER_OK|")) {
-                                    found = true
-                                    val p = res.split("|")
-                                    val id = p.getOrNull(1)?.toIntOrNull() ?: 1
-                                    val name = p.getOrNull(2) ?: "شاشة ($id)"
-                                    onFound("http://$targetIp:8090", id, name)
-                                }
-                            } catch (_: Exception) {}
+            val myIp = getDeviceIP()
+            if (!myIp.contains(".")) return@thread
+            val prefix = myIp.substringBeforeLast(".") + "."
+            val pool = Executors.newFixedThreadPool(10)
+            @Volatile var found = false
+            for (i in 1..254) {
+                val targetIp = prefix + i
+                if (targetIp == myIp) continue
+                pool.execute {
+                    if (found) return@execute
+                    var conn: HttpURLConnection? = null
+                    try {
+                        conn = URL("http://$targetIp:8090/hello").openConnection() as HttpURLConnection
+                        conn.connectTimeout = 500
+                        conn.readTimeout = 500
+                        val res = conn.inputStream.bufferedReader().use { it.readText() }
+                        if (res.startsWith("SCHOOL_SERVER_OK|")) {
+                            found = true
+                            val p = res.split("|")
+                            val id = p.getOrNull(1)?.toIntOrNull() ?: 1
+                            val name = p.getOrNull(2) ?: "شاشة ($id)"
+                            onFound("http://$targetIp:8090", id, name)
                         }
+                    } catch (_: Exception) {
+                    } finally {
+                        try { conn?.disconnect() } catch (_: Exception) {}
                     }
-                    pool.shutdown()
-                    while (!pool.isTerminated) Thread.sleep(200)
-                    if (found) break
                 }
-                Thread.sleep(4000)
             }
+            pool.shutdown()
         }
     }
 
@@ -98,12 +96,16 @@ object TvNetwork {
     }
 
     fun fetchStatus(urlStr: String): String {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.setRequestProperty("Connection", "close")
-        conn.connectTimeout = 4000
-        conn.readTimeout = 4000
-        if (conn.responseCode == 404) return "UNREGISTERED"
-        return conn.inputStream.bufferedReader().readText()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = URL(urlStr).openConnection() as HttpURLConnection
+            conn.useCaches = false
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            if (conn.responseCode == 404) return "UNREGISTERED"
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
     }
 }
-
