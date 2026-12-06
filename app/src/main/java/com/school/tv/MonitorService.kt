@@ -21,9 +21,7 @@ class MonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SchoolTV::NetworkLock").apply {
-            acquire()
-        }
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SchoolTV::NetworkLock").apply { acquire() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
@@ -32,7 +30,7 @@ class MonitorService : Service() {
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
             .setContentTitle("مدرسة دار الحكمة الثانوية")
-            .setContentText("متصل بالسيرفر المحلي...")
+            .setContentText("مراقبة الاتصال بالسيرفر...")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         startForeground(1, notif)
@@ -41,9 +39,13 @@ class MonitorService : Service() {
             while (running) {
                 try {
                     val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-                    val serverUrl = prefs.getString("serverUrl", "") ?: ""
+                    var serverUrl = prefs.getString("serverUrl", "") ?: ""
                     val classId = prefs.getInt("classId", 1)
                     if (serverUrl.isNotEmpty()) {
+                        if (!serverUrl.endsWith(":8090")) {
+                            serverUrl = "$serverUrl:8090"
+                            prefs.edit().putString("serverUrl", serverUrl).apply()
+                        }
                         val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
                         if (res == "UNREGISTERED") {
                             prefs.edit().clear().apply()
@@ -55,7 +57,10 @@ class MonitorService : Service() {
                             val mode = obj.getString("mode")
                             val content = obj.getString("content").trim()
                             val sender = obj.optString("sender", "إدارة المدرسة")
-                            prefs.edit().putString("lastName", obj.getString("name")).putBoolean("isOnline", true).apply()
+                            prefs.edit()
+                                .putString("lastName", obj.getString("name"))
+                                .putLong("lastOkTime", System.currentTimeMillis())
+                                .apply()
 
                             if (updated != lastUpdated) {
                                 lastUpdated = updated
@@ -78,7 +83,7 @@ class MonitorService : Service() {
                         }
                     }
                 } catch (_: Exception) {
-                    getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().putBoolean("isOnline", false).apply()
+                    getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().putLong("lastOkTime", 0L).apply()
                 }
                 Thread.sleep(3000)
             }
@@ -93,3 +98,4 @@ class MonitorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+
