@@ -7,6 +7,7 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 object TvNetwork {
@@ -28,20 +29,19 @@ object TvNetwork {
             if (!myIp.contains(".")) return@thread
             val prefix = myIp.substringBeforeLast(".") + "."
             val pool = Executors.newFixedThreadPool(10)
-            @Volatile var found = false
+            val found = AtomicBoolean(false)
             for (i in 1..254) {
                 val targetIp = prefix + i
                 if (targetIp == myIp) continue
                 pool.execute {
-                    if (found) return@execute
+                    if (found.get()) return@execute
                     var conn: HttpURLConnection? = null
                     try {
                         conn = URL("http://$targetIp:8090/hello").openConnection() as HttpURLConnection
                         conn.connectTimeout = 500
                         conn.readTimeout = 500
                         val res = conn.inputStream.bufferedReader().use { it.readText() }
-                        if (res.startsWith("SCHOOL_SERVER_OK|")) {
-                            found = true
+                        if (res.startsWith("SCHOOL_SERVER_OK|") && found.compareAndSet(false, true)) {
                             val p = res.split("|")
                             val id = p.getOrNull(1)?.toIntOrNull() ?: 1
                             val name = p.getOrNull(2) ?: "شاشة ($id)"
