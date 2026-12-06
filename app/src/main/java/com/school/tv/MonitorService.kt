@@ -17,6 +17,7 @@ class MonitorService : Service() {
     @Volatile private var running = true
     private var lastUpdated: Long = -1
     private var failCount = 0
+    private var wasInYouTube = false
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -51,12 +52,9 @@ class MonitorService : Service() {
                                 .putString("className", newName)
                                 .putLong("lastOkTime", System.currentTimeMillis())
                                 .apply()
-                            val i = Intent(this, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            }
-                            startActivity(i)
+                            sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                         }
-                        Thread.sleep(6000)
+                        Thread.sleep(5000)
                         continue
                     }
 
@@ -68,14 +66,14 @@ class MonitorService : Service() {
                     val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
                     if (res == "UNREGISTERED") {
                         prefs.edit().clear().apply()
-                        val i = Intent(this, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) }
-                        startActivity(i)
+                        sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                     } else {
                         failCount = 0
                         val obj = JSONObject(res)
                         val updated = obj.getLong("updated_at")
                         val mode = obj.getString("mode")
                         val content = obj.getString("content").trim()
+                        val audio = obj.optString("audio", "").trim()
                         val sender = obj.optString("sender", "إدارة المدرسة")
                         prefs.edit()
                             .putString("lastName", obj.getString("name"))
@@ -86,25 +84,40 @@ class MonitorService : Service() {
                             lastUpdated = updated
                             if (mode != "idle") wakeUpScreen()
                             if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
+                                wasInYouTube = true
                                 val yt = Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                                 }
                                 startActivity(yt)
                             } else {
-                                val back = Intent(this, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                val renderIntent = Intent("com.school.tv.RENDER").apply {
+                                    setPackage(packageName)
                                     putExtra("force_render", true)
                                     putExtra("mode", mode)
                                     putExtra("content", content)
+                                    putExtra("audio", audio)
                                     putExtra("sender", sender)
                                 }
-                                startActivity(back)
+                                sendBroadcast(renderIntent)
+
+                                if (wasInYouTube) {
+                                    wasInYouTube = false
+                                    val back = Intent(this, MainActivity::class.java).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        putExtra("force_render", true)
+                                        putExtra("mode", mode)
+                                        putExtra("content", content)
+                                        putExtra("audio", audio)
+                                        putExtra("sender", sender)
+                                    }
+                                    startActivity(back)
+                                }
                             }
                         }
                     }
                 } catch (_: Exception) {
                     failCount++
-                    if (failCount >= 8) {
+                    if (failCount >= 12) {
                         failCount = 0
                         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
                         TvNetwork.autoDiscoverServer { newUrl, newId, newName ->
@@ -112,7 +125,7 @@ class MonitorService : Service() {
                         }
                     }
                 }
-                Thread.sleep(3000)
+                Thread.sleep(1000)
             }
         }
     }
