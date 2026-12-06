@@ -3,6 +3,7 @@ package com.school.tv
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -19,7 +20,8 @@ class MonitorService : Service() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager.class.java).createNotificationChannel(ch)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(ch)
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
             .setContentTitle("مدرسة دار الحكمة الثانوية")
