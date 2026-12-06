@@ -15,7 +15,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v5.9"
+    private val appVersion = "v6.0"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
             if (mode == "idle") window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             player?.stop(); hideAll()
-            MediaRenderer.render(mode, i.getStringExtra("content") ?: "", url, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this), player)
+            MediaRenderer.render(mode, i.getStringExtra("content") ?: "", i.getStringExtra("audio") ?: "", url, idleLayout, msgLayout, msgText, imageView, playerView, WebView(this), player)
         } else if (waitLayout.visibility == View.VISIBLE) { waitLayout.visibility = View.GONE; idleLayout.visibility = View.VISIBLE }
     }
 
