@@ -7,12 +7,13 @@ import android.provider.Settings
 import android.view.*
 import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v6.1"
+    private val appVersion = "v6.2"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
@@ -31,7 +32,11 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
         ui = TvUiBuilder.build(this, appVersion, prefs.getString("serverUrl", "") ?: "", prefs.getString("className", "فصل 1") ?: "فصل 1")
-        player = ExoPlayer.Builder(this).build()
+
+        val lowLatencyLoad = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(400, 1500, 250, 400)
+            .build()
+        player = ExoPlayer.Builder(this).setLoadControl(lowLatencyLoad).build()
         ui.playerView.player = player
         setContentView(ui.root)
 
