@@ -19,7 +19,7 @@ class MonitorService : Service() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            getSystemService(NotificationManager.class.java).createNotificationChannel(ch)
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
             .setContentTitle("مدرسة دار الحكمة الثانوية")
@@ -45,6 +45,7 @@ class MonitorService : Service() {
                             val updated = obj.getLong("updated_at")
                             val mode = obj.getString("mode")
                             val content = obj.getString("content").trim()
+                            val sender = obj.optString("sender", "إدارة المدرسة")
                             prefs.edit().putString("lastName", obj.getString("name")).putBoolean("isOnline", true).apply()
 
                             if (updated != lastUpdated) {
@@ -60,6 +61,7 @@ class MonitorService : Service() {
                                         putExtra("force_render", true)
                                         putExtra("mode", mode)
                                         putExtra("content", content)
+                                        putExtra("sender", sender)
                                     }
                                     startActivity(back)
                                 }
@@ -69,7 +71,7 @@ class MonitorService : Service() {
                 } catch (_: Exception) {
                     getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().putBoolean("isOnline", false).apply()
                 }
-                Thread.sleep(2000)
+                Thread.sleep(2500)
             }
         }
     }
