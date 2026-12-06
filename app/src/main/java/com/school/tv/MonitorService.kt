@@ -16,6 +16,8 @@ import kotlin.concurrent.thread
 class MonitorService : Service() {
     @Volatile private var running = true
     private var lastUpdated: Long = -1
+    private var failCount = 0
+    private var isScanning = false
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -30,7 +32,7 @@ class MonitorService : Service() {
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
             .setContentTitle("مدرسة دار الحكمة الثانوية")
-            .setContentText("مراقبة الاتصال بالسيرفر...")
+            .setContentText("متصل بسيرفر المدرسة...")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         startForeground(1, notif)
@@ -43,7 +45,8 @@ class MonitorService : Service() {
                     val classId = prefs.getInt("classId", 1)
                     if (serverUrl.isNotEmpty()) {
                         if (!serverUrl.endsWith(":8090")) {
-                            serverUrl = "$serverUrl:8090"
+                            val host = serverUrl.removePrefix("http://").substringBefore(":")
+                            serverUrl = "http://$host:8090"
                             prefs.edit().putString("serverUrl", serverUrl).apply()
                         }
                         val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
@@ -52,6 +55,7 @@ class MonitorService : Service() {
                             val i = Intent(this, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) }
                             startActivity(i)
                         } else {
+                            failCount = 0
                             val obj = JSONObject(res)
                             val updated = obj.getLong("updated_at")
                             val mode = obj.getString("mode")
@@ -83,7 +87,17 @@ class MonitorService : Service() {
                         }
                     }
                 } catch (_: Exception) {
-                    getSharedPreferences("SchoolTV", MODE_PRIVATE).edit().putLong("lastOkTime", 0L).apply()
+                    val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+                    prefs.edit().putLong("lastOkTime", 0L).apply()
+                    failCount++
+                    if (failCount >= 3 && !isScanning) {
+                        isScanning = true
+                        TvNetwork.autoDiscoverServer { newUrl, newId, newName ->
+                            prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).apply()
+                            failCount = 0
+                            isScanning = false
+                        }
+                    }
                 }
                 Thread.sleep(3000)
             }
@@ -98,4 +112,3 @@ class MonitorService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
-
