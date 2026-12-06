@@ -1,5 +1,7 @@
 name: Build SchoolTV APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,8 +11,22 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Generate Custom App Icon & Build APK
+      - name: Ensure Permanent Keystore & Build APK
         run: |
+          if [ ! -f school_permanent.keystore ]; then
+            keytool -genkeypair -v -keystore school_permanent.keystore -alias schoolkey -keyalg RSA -keysize 2048 -validity 10000 -storepass schoolpass -keypass schoolpass -dname "CN=SchoolTV,O=DarAlHikmah,C=SA"
+            git config user.name "GitHub Actions"
+            git config user.email "actions@github.com"
+            git add school_permanent.keystore
+            git commit -m "Save permanent signing keystore [skip ci]"
+            git push
+          fi
+          mkdir -p ~/.android
+          cp school_permanent.keystore ~/.android/debug.keystore
+          keytool -changealias -keystore ~/.android/debug.keystore -alias schoolkey -destalias androiddebugkey -storepass schoolpass || true
+          keytool -storepasswd -keystore ~/.android/debug.keystore -storepass schoolpass -new android || true
+          keytool -keypasswd -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass schoolpass -new android || true
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/g" app/build.gradle
           mkdir -p app/src/main/res/drawable
           python3 -c '
           import zlib, struct
@@ -60,9 +76,6 @@ jobs:
               </application>
           </manifest>
           EOF
-          keytool -genkeypair -v -keystore fixed_debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=SchoolTV,O=School,C=SA"
-          mkdir -p ~/.android
-          cp fixed_debug.keystore ~/.android/debug.keystore
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
