@@ -7,9 +7,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.view.Gravity
 import android.view.View
-import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Locale
 
@@ -17,11 +17,25 @@ object SchoolTheme {
     private var tts: TextToSpeech? = null
 
     fun initTTS(context: Context) {
-        tts = TextToSpeech(context.applicationContext) { status ->
+        tts = TextToSpeech(context.applicationContext, { status ->
             if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("ar")
+                val saLocale = Locale("ar", "SA")
+                tts?.language = saLocale
+                val bestVoice = tts?.voices
+                    ?.filter { it.locale.language == "ar" }
+                    ?.sortedWith(
+                        compareByDescending<Voice> { it.locale.country == "SA" }
+                            .thenByDescending { it.quality }
+                            .thenByDescending { it.isNetworkConnectionRequired }
+                    )
+                    ?.firstOrNull()
+                if (bestVoice != null) {
+                    tts?.voice = bestVoice
+                }
+                tts?.setSpeechRate(0.95f)
+                tts?.setPitch(1.0f)
             }
-        }
+        }, "com.google.android.tts")
     }
 
     fun speakArabic(text: String) {
