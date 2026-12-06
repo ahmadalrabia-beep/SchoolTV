@@ -17,7 +17,6 @@ class MonitorService : Service() {
     @Volatile private var running = true
     private var lastUpdated: Long = -1
     private var failCount = 0
-    private var isScanning = false
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -87,15 +86,12 @@ class MonitorService : Service() {
                         }
                     }
                 } catch (_: Exception) {
-                    val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-                    prefs.edit().putLong("lastOkTime", 0L).apply()
                     failCount++
-                    if (failCount >= 3 && !isScanning) {
-                        isScanning = true
+                    if (failCount == 10) {
+                        val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
                         TvNetwork.autoDiscoverServer { newUrl, newId, newName ->
                             prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).apply()
                             failCount = 0
-                            isScanning = false
                         }
                     }
                 }
