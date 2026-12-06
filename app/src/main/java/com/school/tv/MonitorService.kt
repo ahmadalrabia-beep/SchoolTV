@@ -67,6 +67,7 @@ class MonitorService : Service() {
 
                             if (updated != lastUpdated) {
                                 lastUpdated = updated
+                                if (mode != "idle") wakeUpScreen()
                                 if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
                                     val yt = Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -98,6 +99,15 @@ class MonitorService : Service() {
                 Thread.sleep(3000)
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wakeUpScreen() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val wl = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen")
+            wl.acquire(10000L)
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
