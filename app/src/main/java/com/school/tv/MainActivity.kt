@@ -21,7 +21,7 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v5.4"
+    private val appVersion = "v5.5"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -161,7 +161,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     classNameText.text = "🏫 " + (prefs.getString("lastName", "فصل") ?: "فصل")
                     val lastOk = prefs.getLong("lastOkTime", 0L)
-                    val on = (System.currentTimeMillis() - lastOk) < 8000L
+                    val on = (System.currentTimeMillis() - lastOk) < 20000L
                     statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ السيرفر غير متصل — جاري إعادة المحاولة ($appVersion)"
                     statusTipText.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#F87171"))
                 }
@@ -172,4 +172,3 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() { super.onDestroy(); player?.release() }
 }
-
