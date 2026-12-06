@@ -60,16 +60,27 @@ object MediaRenderer {
                         }
                         ctx.startActivity(intent)
                     } catch (_: Exception) {}
-                } else if (cleanUrl.endsWith("#radio")) {
-                    val streamOnly = cleanUrl.removeSuffix("#radio")
-                    playerView.visibility = View.GONE
-                    msgText.text = "🎙 إذاعة مدرسية حية الآن\nيرجى الاستماع للتوجيهات الواردة..."
-                    msgLayout.visibility = View.VISIBLE
-                    player?.setMediaItem(MediaItem.fromUri(streamOnly))
-                    player?.prepare(); player?.play()
                 } else {
-                    playerView.visibility = View.VISIBLE
-                    player?.setMediaItem(MediaItem.fromUri(cleanUrl))
+                    val isRadio = cleanUrl.endsWith("#radio")
+                    val streamUrl = if (isRadio) cleanUrl.removeSuffix("#radio") else cleanUrl
+                    if (isRadio) {
+                        playerView.visibility = View.GONE
+                        msgText.text = "🎙 إذاعة مدرسية حية الآن\nيرجى الاستماع للتوجيهات الواردة..."
+                        msgLayout.visibility = View.VISIBLE
+                    } else {
+                        playerView.visibility = View.VISIBLE
+                    }
+                    val liveItem = MediaItem.Builder()
+                        .setUri(streamUrl)
+                        .setLiveConfiguration(
+                            MediaItem.LiveConfiguration.Builder()
+                                .setTargetOffsetMs(400)
+                                .setMinOffsetMs(200)
+                                .setMaxOffsetMs(1000)
+                                .setMaxPlaybackSpeed(1.06f)
+                                .build()
+                        ).build()
+                    player?.setMediaItem(liveItem)
                     player?.prepare(); player?.play()
                 }
             }
