@@ -14,7 +14,7 @@ import com.bumptech.glide.Glide
 
 object MediaRenderer {
     fun render(
-        mode: String, content: String, serverUrl: String,
+        mode: String, content: String, audio: String, serverUrl: String,
         idleLayout: LinearLayout, msgLayout: LinearLayout, msgText: TextView,
         imageView: ImageView, playerView: PlayerView, webView: WebView, player: ExoPlayer?
     ) {
@@ -24,7 +24,14 @@ object MediaRenderer {
             "text" -> {
                 msgText.text = content
                 msgLayout.visibility = View.VISIBLE
-                SchoolTheme.speakArabic(content)
+                if (audio.isNotEmpty()) {
+                    playerView.visibility = View.GONE
+                    player?.setMediaItem(MediaItem.fromUri("$serverUrl/$audio"))
+                    player?.repeatMode = ExoPlayer.REPEAT_MODE_OFF
+                    player?.prepare(); player?.play()
+                } else {
+                    SchoolTheme.speakArabic(content)
+                }
             }
             "media" -> {
                 val url = "$serverUrl/$content"
@@ -49,7 +56,7 @@ object MediaRenderer {
                     idleLayout.visibility = View.VISIBLE
                     try {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                         }
                         ctx.startActivity(intent)
                     } catch (_: Exception) {}
