@@ -21,7 +21,7 @@ import java.util.*
 
 class MainActivity : AppCompatActivity() {
 
-    private val appVersion = "v5.1"
+    private val appVersion = "v5.3"
     private lateinit var waitLayout: LinearLayout
     private lateinit var idleLayout: LinearLayout
     private lateinit var ipBannerText: TextView
@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
 
         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+        prefs.edit().putLong("lastOkTime", 0L).apply()
         setupUI(prefs.getString("serverUrl", "") ?: "", prefs.getString("className", "فصل 1") ?: "فصل 1")
 
         TvNetwork.startBindListener(
@@ -121,7 +122,7 @@ class MainActivity : AppCompatActivity() {
         val centerBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
         clockText = TextView(this).apply { textSize = 84f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setShadowLayer(12f, 0f, 4f, Color.BLACK) }
         dateText = TextView(this).apply { textSize = 24f; setTextColor(Color.parseColor("#BAE6FD")); gravity = Gravity.CENTER; setPadding(0, 10, 0, 25) }
-        statusTipText = TextView(this).apply { text = "● متصل بسيرفر دار الحكمة ($appVersion)"; textSize = 18f; setTextColor(Color.parseColor("#4ADE80")); gravity = Gravity.CENTER; setPadding(25, 10, 25, 10) }
+        statusTipText = TextView(this).apply { text = "⏳ جاري التحقق من الاتصال بالسيرفر ($appVersion)..."; textSize = 18f; setTextColor(Color.parseColor("#FBBF24")); gravity = Gravity.CENTER; setPadding(25, 10, 25, 10) }
         centerBox.addView(clockText); centerBox.addView(dateText); centerBox.addView(statusTipText)
 
         idleLayout.addView(topHeader); idleLayout.addView(centerBox); idleLayout.addView(SchoolTheme.createMarqueeBanner(this))
@@ -159,8 +160,9 @@ class MainActivity : AppCompatActivity() {
                     if (waitLayout.visibility != View.VISIBLE) { hideAll(); waitLayout.visibility = View.VISIBLE }
                 } else {
                     classNameText.text = "🏫 " + (prefs.getString("lastName", "فصل") ?: "فصل")
-                    val on = prefs.getBoolean("isOnline", true)
-                    statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ جاري إعادة الاتصال بالسيرفر ($appVersion)"
+                    val lastOk = prefs.getLong("lastOkTime", 0L)
+                    val on = (System.currentTimeMillis() - lastOk) < 8000L
+                    statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ السيرفر غير متصل — جاري إعادة المحاولة ($appVersion)"
                     statusTipText.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#F87171"))
                 }
                 handler.postDelayed(this, 1000)
@@ -170,3 +172,4 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() { super.onDestroy(); player?.release() }
 }
+
