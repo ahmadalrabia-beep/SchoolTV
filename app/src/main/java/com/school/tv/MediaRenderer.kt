@@ -60,6 +60,13 @@ object MediaRenderer {
                         }
                         ctx.startActivity(intent)
                     } catch (_: Exception) {}
+                } else if (cleanUrl.endsWith("#radio")) {
+                    val streamOnly = cleanUrl.removeSuffix("#radio")
+                    playerView.visibility = View.GONE
+                    msgText.text = "🎙 إذاعة مدرسية حية الآن\nيرجى الاستماع للتوجيهات الواردة..."
+                    msgLayout.visibility = View.VISIBLE
+                    player?.setMediaItem(MediaItem.fromUri(streamOnly))
+                    player?.prepare(); player?.play()
                 } else {
                     playerView.visibility = View.VISIBLE
                     player?.setMediaItem(MediaItem.fromUri(cleanUrl))
