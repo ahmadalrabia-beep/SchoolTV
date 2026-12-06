@@ -28,7 +28,7 @@ object TvNetwork {
                 val myIp = getDeviceIP()
                 if (myIp.contains(".")) {
                     val prefix = myIp.substringBeforeLast(".") + "."
-                    val pool = Executors.newFixedThreadPool(30)
+                    val pool = Executors.newFixedThreadPool(35)
                     var found = false
                     for (i in 1..254) {
                         val targetIp = prefix + i
@@ -36,16 +36,16 @@ object TvNetwork {
                         pool.execute {
                             if (found) return@execute
                             try {
-                                val conn = URL("http://$targetIp/hello").openConnection() as HttpURLConnection
-                                conn.connectTimeout = 800
-                                conn.readTimeout = 800
+                                val conn = URL("http://$targetIp:8090/hello").openConnection() as HttpURLConnection
+                                conn.connectTimeout = 700
+                                conn.readTimeout = 700
                                 val res = conn.inputStream.bufferedReader().readText()
                                 if (res.startsWith("SCHOOL_SERVER_OK|")) {
                                     found = true
                                     val p = res.split("|")
                                     val id = p.getOrNull(1)?.toIntOrNull() ?: 1
                                     val name = p.getOrNull(2) ?: "شاشة ($id)"
-                                    onFound("http://$targetIp", id, name)
+                                    onFound("http://$targetIp:8090", id, name)
                                 }
                             } catch (_: Exception) {}
                         }
@@ -77,7 +77,9 @@ object TvNetwork {
                                 } else if (line.startsWith("BIND|")) {
                                     val p = line.split("|")
                                     if (p.size >= 3) {
-                                        onBind(p[1].trim(), p[2].trim().toIntOrNull() ?: 1, if (p.size >= 4) p[3].trim() else "فصل")
+                                        var url = p[1].trim()
+                                        if (!url.endsWith(":8090")) url = "$url:8090"
+                                        onBind(url, p[2].trim().toIntOrNull() ?: 1, if (p.size >= 4) p[3].trim() else "فصل")
                                         writer.write("BOUND_OK\n"); writer.flush()
                                     }
                                 } else if (line.startsWith("UNBIND")) {
@@ -98,9 +100,10 @@ object TvNetwork {
     fun fetchStatus(urlStr: String): String {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.setRequestProperty("Connection", "close")
-        conn.connectTimeout = 5000
-        conn.readTimeout = 5000
+        conn.connectTimeout = 4000
+        conn.readTimeout = 4000
         if (conn.responseCode == 404) return "UNREGISTERED"
         return conn.inputStream.bufferedReader().readText()
     }
 }
+
