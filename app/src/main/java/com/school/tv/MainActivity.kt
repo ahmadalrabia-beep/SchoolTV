@@ -9,11 +9,13 @@ import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v6.2"
+    private val appVersion = "v6.3"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
@@ -34,9 +36,13 @@ class MainActivity : AppCompatActivity() {
         ui = TvUiBuilder.build(this, appVersion, prefs.getString("serverUrl", "") ?: "", prefs.getString("className", "فصل 1") ?: "فصل 1")
 
         val lowLatencyLoad = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(400, 1500, 250, 400)
+            .setBufferDurationsMs(250, 900, 150, 250)
             .build()
-        player = ExoPlayer.Builder(this).setLoadControl(lowLatencyLoad).build()
+        val fastExtractors = DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(12000)
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this, fastExtractors))
+            .setLoadControl(lowLatencyLoad)
+            .build()
         ui.playerView.player = player
         setContentView(ui.root)
 
