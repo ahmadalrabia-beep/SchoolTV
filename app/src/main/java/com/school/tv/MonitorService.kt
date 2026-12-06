@@ -1,14 +1,9 @@
 package com.school.tv
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.content.*
 import android.net.Uri
-import android.os.Build
-import android.os.IBinder
-import android.os.PowerManager
+import android.os.*
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import kotlin.concurrent.thread
@@ -27,14 +22,11 @@ class MonitorService : Service() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(ch)
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
-            .setContentTitle("مدرسة دار الحكمة الثانوية")
-            .setContentText("متصل بسيرفر المدرسة...")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .build()
+            .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة...")
+            .setSmallIcon(android.R.drawable.ic_media_play).build()
         startForeground(1, notif)
 
         thread {
@@ -46,21 +38,14 @@ class MonitorService : Service() {
 
                     if (serverUrl.isEmpty()) {
                         TvNetwork.autoDiscoverServer { newUrl, newId, newName ->
-                            prefs.edit()
-                                .putString("serverUrl", newUrl)
-                                .putInt("classId", newId)
-                                .putString("className", newName)
-                                .putLong("lastOkTime", System.currentTimeMillis())
-                                .apply()
+                            prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).putLong("lastOkTime", System.currentTimeMillis()).apply()
                             sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                         }
-                        Thread.sleep(5000)
-                        continue
+                        Thread.sleep(5000); continue
                     }
 
                     if (!serverUrl.endsWith(":8090")) {
-                        val host = serverUrl.removePrefix("http://").substringBefore(":")
-                        serverUrl = "http://$host:8090"
+                        serverUrl = "http://" + serverUrl.removePrefix("http://").substringBefore(":") + ":8090"
                         prefs.edit().putString("serverUrl", serverUrl).apply()
                     }
                     val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
@@ -74,55 +59,37 @@ class MonitorService : Service() {
                         val mode = obj.getString("mode")
                         val content = obj.getString("content").trim()
                         val audio = obj.optString("audio", "").trim()
+                        val duration = obj.optInt("duration", 0)
                         val sender = obj.optString("sender", "إدارة المدرسة")
-                        prefs.edit()
-                            .putString("lastName", obj.getString("name"))
-                            .putLong("lastOkTime", System.currentTimeMillis())
-                            .apply()
+                        prefs.edit().putString("lastName", obj.getString("name")).putLong("lastOkTime", System.currentTimeMillis()).apply()
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
                             if (mode != "idle") wakeUpScreen()
                             if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
                                 wasInYouTube = true
-                                val yt = Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                }
-                                startActivity(yt)
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
                             } else {
                                 val renderIntent = Intent("com.school.tv.RENDER").apply {
-                                    setPackage(packageName)
-                                    putExtra("force_render", true)
-                                    putExtra("mode", mode)
-                                    putExtra("content", content)
-                                    putExtra("audio", audio)
-                                    putExtra("sender", sender)
+                                    setPackage(packageName); putExtra("force_render", true)
+                                    putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
                                 }
                                 sendBroadcast(renderIntent)
-
                                 if (wasInYouTube) {
                                     wasInYouTube = false
-                                    val back = Intent(this, MainActivity::class.java).apply {
+                                    startActivity(Intent(this, MainActivity::class.java).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                        putExtra("force_render", true)
-                                        putExtra("mode", mode)
-                                        putExtra("content", content)
-                                        putExtra("audio", audio)
-                                        putExtra("sender", sender)
-                                    }
-                                    startActivity(back)
+                                        putExtra("force_render", true); putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
+                                    })
                                 }
                             }
                         }
                     }
                 } catch (_: Exception) {
-                    failCount++
-                    if (failCount >= 12) {
+                    if (++failCount >= 12) {
                         failCount = 0
                         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-                        TvNetwork.autoDiscoverServer { newUrl, newId, newName ->
-                            prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).apply()
-                        }
+                        TvNetwork.autoDiscoverServer { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
                     }
                 }
                 Thread.sleep(1000)
@@ -134,16 +101,10 @@ class MonitorService : Service() {
     private fun wakeUpScreen() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val wl = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen")
-            wl.acquire(10000L)
+            pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen").acquire(10000L)
         } catch (_: Exception) {}
     }
 
-    override fun onDestroy() {
-        running = false
-        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
-        super.onDestroy()
-    }
-
+    override fun onDestroy() { running = false; try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}; super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 }
