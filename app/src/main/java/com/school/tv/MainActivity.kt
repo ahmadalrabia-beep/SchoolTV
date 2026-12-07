@@ -1,6 +1,7 @@
 package com.school.tv
 
 import android.content.*
+import android.graphics.Color
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
@@ -15,7 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v6.4"
+    private val appVersion = "v6.5"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
@@ -33,7 +34,8 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
 
         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-        ui = TvUiBuilder.build(this, appVersion, prefs.getString("serverUrl", "") ?: "", prefs.getString("className", "فصل 1") ?: "فصل 1")
+        val defaultName = TvNetwork.getRealDeviceName(this)
+        ui = TvUiBuilder.build(this, appVersion, prefs.getString("serverUrl", "") ?: "", prefs.getString("className", defaultName) ?: defaultName)
 
         val lowLatencyLoad = DefaultLoadControl.Builder()
             .setBufferDurationsMs(250, 900, 150, 250)
@@ -94,13 +96,13 @@ class MainActivity : AppCompatActivity() {
                 val now = Date(); ui.clockText.text = tf.format(now); ui.dateText.text = df.format(now)
                 val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
                 if ((prefs.getString("serverUrl", "") ?: "").isEmpty()) {
-                    ui.ipBannerText.text = "IP الشاشة:  " + TvNetwork.getDeviceIP()
+                    ui.ipBannerText.text = "الجهاز: ${TvNetwork.getRealDeviceName(this@MainActivity)}\nIP: ${TvNetwork.getDeviceIP()}  |  MAC: ${TvNetwork.getDeviceMac(this@MainActivity)}"
                     if (ui.waitLayout.visibility != View.VISIBLE) { hideAll(); ui.waitLayout.visibility = View.VISIBLE }
                 } else {
-                    ui.classNameText.text = "🏫 " + (prefs.getString("lastName", "فصل") ?: "فصل")
+                    ui.classNameText.text = "🏫 " + (prefs.getString("lastName", TvNetwork.getRealDeviceName(this@MainActivity)) ?: "")
                     val on = (System.currentTimeMillis() - prefs.getLong("lastOkTime", 0L)) < 20000L
                     ui.statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ السيرفر غير متصل — جاري إعادة المحاولة ($appVersion)"
-                    ui.statusTipText.setTextColor(android.graphics.Color.parseColor(if (on) "#4ADE80" else "#F87171"))
+                    ui.statusTipText.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#F87171"))
                 }
                 handler.postDelayed(this, 1000)
             }
