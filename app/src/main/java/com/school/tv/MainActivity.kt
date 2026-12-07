@@ -1,113 +1,139 @@
 package com.school.tv
 
+import android.app.*
 import android.content.*
-import android.graphics.Color
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.*
-import android.provider.Settings
-import android.view.*
-import android.webkit.WebView
-import androidx.appcompat.app.AppCompatActivity
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
-import java.text.SimpleDateFormat
-import java.util.*
+import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import java.net.URLEncoder
+import kotlin.concurrent.thread
 
-class MainActivity : AppCompatActivity() {
-    private val appVersion = "v6.5"
-    private lateinit var ui: TvViews
-    private var player: ExoPlayer? = null
-    private var countDown: CountDownTimer? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private val renderReceiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { handleIntent(i) } }
+class MonitorService : Service() {
+    @Volatile private var running = true
+    private var lastUpdated: Long = -1
+    private var failCount = 0
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
-        SchoolTheme.initTTS(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+    @Suppress("DEPRECATION")
+    override fun onCreate() {
+        super.onCreate()
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SchoolTV::NetworkLock").apply { acquire() }
+
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SchoolTV::WifiLock").apply { acquire() }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
-        val svc = Intent(this, MonitorService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+        val notif = NotificationCompat.Builder(this, "school_tv")
+            .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة...")
+            .setSmallIcon(android.R.drawable.ic_media_play).build()
+        startForeground(1, notif)
 
-        val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-        val defaultName = TvNetwork.getRealDeviceName(this)
-        ui = TvUiBuilder.build(this, appVersion, prefs.getString("serverUrl", "") ?: "", prefs.getString("className", defaultName) ?: defaultName)
+        val macEncoded = URLEncoder.encode(TvNetwork.getDeviceMac(this), "UTF-8")
 
-        val lowLatencyLoad = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(250, 900, 150, 250)
-            .build()
-        val fastExtractors = DefaultExtractorsFactory().setTsExtractorTimestampSearchBytes(12000)
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this, fastExtractors))
-            .setLoadControl(lowLatencyLoad)
-            .build()
-        ui.playerView.player = player
-        setContentView(ui.root)
+        thread {
+            while (running) {
+                try {
+                    val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+                    var serverUrl = prefs.getString("serverUrl", "") ?: ""
+                    val classId = prefs.getInt("classId", 1)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(renderReceiver, IntentFilter("com.school.tv.RENDER"), Context.RECEIVER_NOT_EXPORTED)
-        else registerReceiver(renderReceiver, IntentFilter("com.school.tv.RENDER"))
+                    if (serverUrl.isEmpty()) {
+                        TvNetwork.autoDiscoverServer(this) { newUrl, newId, newName ->
+                            prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).putLong("lastOkTime", System.currentTimeMillis()).apply()
+                            sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
+                        }
+                        Thread.sleep(6000); continue
+                    }
 
-        TvNetwork.startBindListener(
-            onBind = { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply(); handler.post { ui.classNameText.text = "🏫 $n"; ui.waitLayout.visibility = View.GONE; ui.idleLayout.visibility = View.VISIBLE } },
-            onUnbind = { prefs.edit().clear().apply(); handler.post { countDown?.cancel(); player?.stop(); hideAll(); ui.waitLayout.visibility = View.VISIBLE } }
-        )
-        startClock(); handleIntent(intent)
-    }
+                    if (!serverUrl.endsWith(":8090")) {
+                        serverUrl = "http://" + serverUrl.removePrefix("http://").substringBefore(":") + ":8090"
+                        prefs.edit().putString("serverUrl", serverUrl).apply()
+                    }
+                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&check=1")
+                    if (res == "UNREGISTERED") {
+                        prefs.edit().clear().apply()
+                        sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
+                    } else {
+                        failCount = 0
+                        val obj = JSONObject(res)
+                        val updated = obj.getLong("updated_at")
+                        val mode = obj.getString("mode")
+                        val content = obj.getString("content").trim()
+                        val audio = obj.optString("audio", "").trim()
+                        val duration = obj.optInt("duration", 0)
+                        val sender = obj.optString("sender", "إدارة المدرسة")
+                        val srvTime = obj.optLong("server_time", System.currentTimeMillis())
+                        val offset = srvTime - System.currentTimeMillis()
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }
+                        prefs.edit()
+                            .putInt("classId", obj.getInt("id"))
+                            .putString("lastName", obj.getString("name"))
+                            .putLong("timeOffset", offset)
+                            .putLong("lastOkTime", System.currentTimeMillis())
+                            .apply()
 
-    private fun handleIntent(i: Intent?) {
-        val url = getSharedPreferences("SchoolTV", MODE_PRIVATE).getString("serverUrl", "") ?: ""
-        if (url.isEmpty()) { countDown?.cancel(); player?.stop(); hideAll(); ui.waitLayout.visibility = View.VISIBLE; return }
-        if (i?.getBooleanExtra("force_render", false) == true) {
-            val mode = i.getStringExtra("mode") ?: "idle"
-            val dur = i.getIntExtra("duration", 0)
-            ui.msgBadge.text = "📢 تنبيه وارد من: ${i.getStringExtra("sender") ?: "إدارة المدرسة"}"
-            if (mode == "idle") window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            countDown?.cancel(); player?.stop(); hideAll()
-            MediaRenderer.render(mode, i.getStringExtra("content") ?: "", i.getStringExtra("audio") ?: "", url, ui.idleLayout, ui.msgLayout, ui.msgText, ui.imageView, ui.playerView, WebView(this), player)
-            if (mode != "idle" && dur > 0) startCountdown(dur)
-        } else if (ui.waitLayout.visibility == View.VISIBLE) { ui.waitLayout.visibility = View.GONE; ui.idleLayout.visibility = View.VISIBLE }
-    }
-
-    private fun startCountdown(seconds: Int) {
-        ui.timerBox.visibility = View.VISIBLE; ui.timerBar.max = seconds; ui.timerBar.progress = seconds
-        countDown = object : CountDownTimer(seconds * 1000L, 1000L) {
-            override fun onTick(ms: Long) {
-                val s = (ms / 1000L).toInt()
-                ui.timerText.text = String.format(Locale.US, "⏳ ينتهي العرض تلقائياً خلال: %02d:%02d", s / 60, s % 60)
-                ui.timerBar.progress = s
-            }
-            override fun onFinish() { player?.stop(); hideAll(); ui.idleLayout.visibility = View.VISIBLE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-        }.start()
-    }
-
-    private fun hideAll() { ui.waitLayout.visibility = View.GONE; ui.idleLayout.visibility = View.GONE; ui.msgLayout.visibility = View.GONE; ui.imageView.visibility = View.GONE; ui.playerView.visibility = View.GONE; ui.timerBox.visibility = View.GONE }
-
-    private fun startClock() {
-        val tf = SimpleDateFormat("hh:mm:ss a", Locale("ar")); val df = SimpleDateFormat("EEEE، d MMMM yyyy", Locale("ar"))
-        handler.post(object : Runnable {
-            override fun run() {
-                val now = Date(); ui.clockText.text = tf.format(now); ui.dateText.text = df.format(now)
-                val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-                if ((prefs.getString("serverUrl", "") ?: "").isEmpty()) {
-                    ui.ipBannerText.text = "الجهاز: ${TvNetwork.getRealDeviceName(this@MainActivity)}\nIP: ${TvNetwork.getDeviceIP()}  |  MAC: ${TvNetwork.getDeviceMac(this@MainActivity)}"
-                    if (ui.waitLayout.visibility != View.VISIBLE) { hideAll(); ui.waitLayout.visibility = View.VISIBLE }
-                } else {
-                    ui.classNameText.text = "🏫 " + (prefs.getString("lastName", TvNetwork.getRealDeviceName(this@MainActivity)) ?: "")
-                    val on = (System.currentTimeMillis() - prefs.getLong("lastOkTime", 0L)) < 20000L
-                    ui.statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ السيرفر غير متصل — جاري إعادة المحاولة ($appVersion)"
-                    ui.statusTipText.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#F87171"))
+                        if (updated != lastUpdated) {
+                            lastUpdated = updated
+                            if (mode != "idle") wakeUpProjectorAndBox()
+                            if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
+                            } else {
+                                val showIntent = Intent(this, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    putExtra("force_render", true); putExtra("mode", mode); putExtra("content", content)
+                                    putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
+                                }
+                                startActivity(showIntent)
+                                sendBroadcast(Intent("com.school.tv.RENDER").apply {
+                                    setPackage(packageName); putExtra("force_render", true)
+                                    putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
+                                })
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    if (++failCount >= 5) {
+                        failCount = 0
+                        val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
+                        TvNetwork.autoDiscoverServer(this) { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
+                    }
                 }
-                handler.postDelayed(this, 1000)
+                Thread.sleep(1000)
             }
-        })
+        }
     }
 
-    override fun onDestroy() { countDown?.cancel(); try { unregisterReceiver(renderReceiver) } catch (_: Exception) {}; super.onDestroy(); player?.release() }
+    @Suppress("DEPRECATION")
+    private fun wakeUpProjectorAndBox() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen").acquire(15000L)
+        } catch (_: Exception) {}
+        try {
+            val hdmiMgr = getSystemService("hdmi_control")
+            if (hdmiMgr != null) {
+                val playbackClient = hdmiMgr.javaClass.getMethod("getPlaybackClient").invoke(hdmiMgr)
+                if (playbackClient != null) {
+                    val cbClass = Class.forName("android.hardware.hdmi.HdmiPlaybackClient\$OneTouchPlayCallback")
+                    val proxy = java.lang.reflect.Proxy.newProxyInstance(cbClass.classLoader, arrayOf(cbClass)) { _, _, _ -> null }
+                    playbackClient.javaClass.getMethod("oneTouchPlay", cbClass).invoke(playbackClient, proxy)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onDestroy() {
+        running = false
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
 }
