@@ -15,7 +15,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v6.3"
+    private val appVersion = "v6.4"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
