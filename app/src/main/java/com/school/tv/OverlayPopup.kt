@@ -1,6 +1,7 @@
 package com.school.tv
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -12,6 +13,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.*
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.bumptech.glide.Glide
@@ -51,11 +54,23 @@ object OverlayPopup {
             root.addView(imgView, FrameLayout.LayoutParams(-1, -1))
             root.addView(plrView, FrameLayout.LayoutParams(-1, -1))
 
-            player = ExoPlayer.Builder(ctx).build().also { plrView.player = it }
+            player = ExoPlayer.Builder(ctx).build().also { p ->
+                plrView.player = p
+                p.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        dismiss(ctx)
+                        if (content.startsWith("http")) {
+                            try {
+                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                            } catch (_: Exception) {}
+                        }
+                    }
+                })
+            }
 
             when (mode) {
                 "emergency", "text" -> {
-                    if (audio.isNotEmpty()) playAudio(ctx, "$serverUrl/$audio")
+                    if (audio.isNotEmpty()) playVideoOrAudio(ctx, "$serverUrl/$audio", false)
                     else SchoolTheme.speakArabic(content)
                 }
                 "media" -> {
@@ -101,8 +116,6 @@ object OverlayPopup {
             try { wm.addView(root, params); overlayView = root } catch (_: Exception) {}
         }
     }
-
-    private fun playAudio(ctx: Context, url: String) = playVideoOrAudio(ctx, url, false)
 
     private fun playVideoOrAudio(ctx: Context, url: String, loop: Boolean) {
         thread {
