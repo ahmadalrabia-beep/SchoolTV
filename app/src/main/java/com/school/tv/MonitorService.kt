@@ -81,16 +81,19 @@ class MonitorService : Service() {
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
-                            if (mode != "idle") wakeUpProjectorAndBox()
+                            wakeUpScreenAndDismissDream()
                             if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
                             } else {
                                 val showIntent = Intent(this, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                     putExtra("force_render", true); putExtra("mode", mode); putExtra("content", content)
                                     putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
                                 }
                                 startActivity(showIntent)
+                                try {
+                                    PendingIntent.getActivity(this, 99, showIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE).send()
+                                } catch (_: Exception) {}
                                 sendBroadcast(Intent("com.school.tv.RENDER").apply {
                                     setPackage(packageName); putExtra("force_render", true)
                                     putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
@@ -111,10 +114,14 @@ class MonitorService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun wakeUpProjectorAndBox() {
+    private fun wakeUpScreenAndDismissDream() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen").acquire(15000L)
+            val wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::DismissDream")
+            wl.acquire(10000L)
+        } catch (_: Exception) {}
+        try {
+            sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
         } catch (_: Exception) {}
         try {
             val hdmiMgr = getSystemService("hdmi_control")
