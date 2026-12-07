@@ -1,6 +1,7 @@
 package com.school.tv
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.view.View
 import android.webkit.WebView
@@ -11,6 +12,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.bumptech.glide.Glide
+import java.io.File
+import kotlin.concurrent.thread
 
 object MediaRenderer {
     fun render(
@@ -19,16 +22,26 @@ object MediaRenderer {
         imageView: ImageView, playerView: PlayerView, webView: WebView, player: ExoPlayer?
     ) {
         val ctx = idleLayout.context
+        msgLayout.setBackgroundColor(Color.parseColor("#0B132B"))
+
         when (mode) {
             "idle" -> idleLayout.visibility = View.VISIBLE
+            "emergency" -> {
+                msgLayout.setBackgroundColor(Color.parseColor("#7F1D1D"))
+                msgText.text = content
+                msgLayout.visibility = View.VISIBLE
+                if (audio.isNotEmpty()) {
+                    playCachedAudio(ctx, "$serverUrl/$audio", player)
+                } else {
+                    SchoolTheme.speakArabic(content)
+                }
+            }
             "text" -> {
                 msgText.text = content
                 msgLayout.visibility = View.VISIBLE
                 if (audio.isNotEmpty()) {
                     playerView.visibility = View.GONE
-                    player?.setMediaItem(MediaItem.fromUri("$serverUrl/$audio"))
-                    player?.repeatMode = ExoPlayer.REPEAT_MODE_OFF
-                    player?.prepare(); player?.play()
+                    playCachedAudio(ctx, "$serverUrl/$audio", player)
                 } else {
                     SchoolTheme.speakArabic(content)
                 }
@@ -36,18 +49,29 @@ object MediaRenderer {
             "media" -> {
                 val url = "$serverUrl/$content"
                 val isAudio = content.endsWith(".mp3", true) || content.endsWith(".wav", true)
-                if (content.endsWith(".mp4", true) || isAudio) {
+                val isVideo = content.endsWith(".mp4", true)
+                if (isVideo || isAudio) {
                     playerView.visibility = if (isAudio) View.GONE else View.VISIBLE
-                    player?.setMediaItem(MediaItem.fromUri(url))
-                    player?.repeatMode = if (isAudio) ExoPlayer.REPEAT_MODE_OFF else ExoPlayer.REPEAT_MODE_ALL
-                    player?.prepare(); player?.play()
                     if (isAudio) {
                         msgText.text = "🔊 رسالة صوتية واردة من إدارة مدرسة دار الحكمة"
                         msgLayout.visibility = View.VISIBLE
                     }
+                    thread {
+                        val path = MediaCache.getLocalOrDownload(ctx, url)
+                        val uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
+                        idleLayout.post {
+                            player?.setMediaItem(MediaItem.fromUri(uri))
+                            player?.repeatMode = if (isAudio) ExoPlayer.REPEAT_MODE_OFF else ExoPlayer.REPEAT_MODE_ALL
+                            player?.prepare(); player?.play()
+                        }
+                    }
                 } else {
                     imageView.visibility = View.VISIBLE
-                    Glide.with(ctx).load(url).into(imageView)
+                    thread {
+                        val path = MediaCache.getLocalOrDownload(ctx, url)
+                        val model: Any = if (path.startsWith("/")) File(path) else path
+                        idleLayout.post { Glide.with(ctx).load(model).into(imageView) }
+                    }
                 }
             }
             "live" -> {
@@ -83,6 +107,18 @@ object MediaRenderer {
                     player?.setMediaItem(liveItem)
                     player?.prepare(); player?.play()
                 }
+            }
+        }
+    }
+
+    private fun playCachedAudio(ctx: android.content.Context, url: String, player: ExoPlayer?) {
+        thread {
+            val path = MediaCache.getLocalOrDownload(ctx, url)
+            val uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                player?.setMediaItem(MediaItem.fromUri(uri))
+                player?.repeatMode = ExoPlayer.REPEAT_MODE_OFF
+                player?.prepare(); player?.play()
             }
         }
     }
