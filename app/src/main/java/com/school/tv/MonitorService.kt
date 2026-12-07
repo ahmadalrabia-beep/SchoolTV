@@ -59,6 +59,7 @@ class MonitorService : Service() {
                     val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&check=1")
                     if (res == "UNREGISTERED") {
                         prefs.edit().clear().apply()
+                        OverlayPopup.dismiss(this)
                         sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                     } else {
                         failCount = 0
@@ -82,21 +83,19 @@ class MonitorService : Service() {
                         if (updated != lastUpdated) {
                             lastUpdated = updated
                             wakeUpScreenAndDismissDream()
+
                             if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
+                                OverlayPopup.dismiss(this)
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
                             } else {
+                                OverlayPopup.show(this, mode, content, audio, duration, sender, serverUrl)
                                 val showIntent = Intent(this, MainActivity::class.java).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                    putExtra("force_render", true); putExtra("mode", mode); putExtra("content", content)
-                                    putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
+                                    putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
                                 }
-                                startActivity(showIntent)
-                                try {
-                                    PendingIntent.getActivity(this, 99, showIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE).send()
-                                } catch (_: Exception) {}
+                                try { startActivity(showIntent) } catch (_: Exception) {}
                                 sendBroadcast(Intent("com.school.tv.RENDER").apply {
-                                    setPackage(packageName); putExtra("force_render", true)
-                                    putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
+                                    setPackage(packageName); putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
                                 })
                             }
                         }
@@ -120,9 +119,7 @@ class MonitorService : Service() {
             val wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::DismissDream")
             wl.acquire(10000L)
         } catch (_: Exception) {}
-        try {
-            sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
-        } catch (_: Exception) {}
+        try { sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)) } catch (_: Exception) {}
         try {
             val hdmiMgr = getSystemService("hdmi_control")
             if (hdmiMgr != null) {
@@ -138,6 +135,7 @@ class MonitorService : Service() {
 
     override fun onDestroy() {
         running = false
+        OverlayPopup.dismiss(this)
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
         try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
         super.onDestroy()
