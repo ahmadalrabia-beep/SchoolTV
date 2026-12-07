@@ -19,6 +19,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.bumptech.glide.Glide
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -28,10 +30,10 @@ object OverlayPopup {
     private var timer: CountDownTimer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun show(ctx: Context, mode: String, content: String, audio: String, duration: Int, sender: String, serverUrl: String) {
+    fun show(ctx: Context, mode: String, content: String, audio: String, duration: Int, sender: String, serverUrl: String, classId: Int = 1) {
         mainHandler.post {
             dismiss(ctx)
-            if (mode == "idle") return@post
+            if (mode == "idle" || mode == "error") return@post
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) return@post
 
             val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -59,11 +61,7 @@ object OverlayPopup {
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         dismiss(ctx)
-                        if (content.startsWith("http")) {
-                            try {
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
-                            } catch (_: Exception) {}
-                        }
+                        reportStatus(serverUrl, classId, "error")
                     }
                 })
             }
@@ -109,11 +107,23 @@ object OverlayPopup {
                 root.addView(timerTv, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
                 timer = object : CountDownTimer(duration * 1000L, 1000L) {
                     override fun onTick(ms: Long) { val s = (ms / 1000L).toInt(); timerTv.text = String.format(Locale.US, "⏳ ينتهي العرض تلقائياً خلال: %02d:%02d", s / 60, s % 60) }
-                    override fun onFinish() { dismiss(ctx) }
+                    override fun onFinish() { dismiss(ctx); reportStatus(serverUrl, classId, "idle") }
                 }.start()
             }
 
             try { wm.addView(root, params); overlayView = root } catch (_: Exception) {}
+        }
+    }
+
+    private fun reportStatus(serverUrl: String, classId: Int, newMode: String) {
+        thread {
+            try {
+                val conn = URL("$serverUrl/api/command?target=$classId&mode=$newMode").openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"; conn.doOutput = true; conn.connectTimeout = 3000
+                conn.outputStream.use { it.write(byteArrayOf()) }
+                conn.responseCode
+                conn.disconnect()
+            } catch (_: Exception) {}
         }
     }
 
