@@ -14,7 +14,6 @@ class MonitorService : Service() {
     @Volatile private var running = true
     private var lastUpdated: Long = -1
     private var failCount = 0
-    private var wasInYouTube = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -50,7 +49,7 @@ class MonitorService : Service() {
                             prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).putLong("lastOkTime", System.currentTimeMillis()).apply()
                             sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                         }
-                        Thread.sleep(4000); continue
+                        Thread.sleep(6000); continue
                     }
 
                     if (!serverUrl.endsWith(":8090")) {
@@ -70,13 +69,20 @@ class MonitorService : Service() {
                         val audio = obj.optString("audio", "").trim()
                         val duration = obj.optInt("duration", 0)
                         val sender = obj.optString("sender", "إدارة المدرسة")
-                        prefs.edit().putInt("classId", obj.getInt("id")).putString("lastName", obj.getString("name")).putLong("lastOkTime", System.currentTimeMillis()).apply()
+                        val srvTime = obj.optLong("server_time", System.currentTimeMillis())
+                        val offset = srvTime - System.currentTimeMillis()
+
+                        prefs.edit()
+                            .putInt("classId", obj.getInt("id"))
+                            .putString("lastName", obj.getString("name"))
+                            .putLong("timeOffset", offset)
+                            .putLong("lastOkTime", System.currentTimeMillis())
+                            .apply()
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
                             if (mode != "idle") wakeUpProjectorAndBox()
                             if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
-                                wasInYouTube = true
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
                             } else {
                                 val showIntent = Intent(this, MainActivity::class.java).apply {
@@ -89,12 +95,11 @@ class MonitorService : Service() {
                                     setPackage(packageName); putExtra("force_render", true)
                                     putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
                                 })
-                                wasInYouTube = false
                             }
                         }
                     }
                 } catch (_: Exception) {
-                    if (++failCount >= 10) {
+                    if (++failCount >= 5) {
                         failCount = 0
                         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
                         TvNetwork.autoDiscoverServer(this) { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
