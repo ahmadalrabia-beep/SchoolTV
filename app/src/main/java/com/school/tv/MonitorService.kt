@@ -3,6 +3,7 @@ package com.school.tv
 import android.app.*
 import android.content.*
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.*
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
@@ -14,18 +15,23 @@ class MonitorService : Service() {
     private var failCount = 0
     private var wasInYouTube = false
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
+    @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SchoolTV::NetworkLock").apply { acquire() }
+
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SchoolTV::WifiLock").apply { acquire() }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel("school_tv", "SchoolTV Service", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
-            .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة...")
+            .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة في الخلفية...")
             .setSmallIcon(android.R.drawable.ic_media_play).build()
         startForeground(1, notif)
 
@@ -65,23 +71,22 @@ class MonitorService : Service() {
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
-                            if (mode != "idle") wakeUpScreen()
+                            if (mode != "idle") wakeUpProjectorAndBox()
                             if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
                                 wasInYouTube = true
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
                             } else {
-                                val renderIntent = Intent("com.school.tv.RENDER").apply {
+                                val showIntent = Intent(this, MainActivity::class.java).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    putExtra("force_render", true); putExtra("mode", mode); putExtra("content", content)
+                                    putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
+                                }
+                                startActivity(showIntent)
+                                sendBroadcast(Intent("com.school.tv.RENDER").apply {
                                     setPackage(packageName); putExtra("force_render", true)
                                     putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
-                                }
-                                sendBroadcast(renderIntent)
-                                if (wasInYouTube) {
-                                    wasInYouTube = false
-                                    startActivity(Intent(this, MainActivity::class.java).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                        putExtra("force_render", true); putExtra("mode", mode); putExtra("content", content); putExtra("audio", audio); putExtra("duration", duration); putExtra("sender", sender)
-                                    })
-                                }
+                                })
+                                wasInYouTube = false
                             }
                         }
                     }
@@ -98,13 +103,29 @@ class MonitorService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun wakeUpScreen() {
+    private fun wakeUpProjectorAndBox() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen").acquire(10000L)
+            pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::WakeScreen").acquire(15000L)
+        } catch (_: Exception) {}
+        try {
+            val hdmiMgr = getSystemService("hdmi_control")
+            if (hdmiMgr != null) {
+                val playbackClient = hdmiMgr.javaClass.getMethod("getPlaybackClient").invoke(hdmiMgr)
+                if (playbackClient != null) {
+                    val cbClass = Class.forName("android.hardware.hdmi.HdmiPlaybackClient\$OneTouchPlayCallback")
+                    val proxy = java.lang.reflect.Proxy.newProxyInstance(cbClass.classLoader, arrayOf(cbClass)) { _, _, _ -> null }
+                    playbackClient.javaClass.getMethod("oneTouchPlay", cbClass).invoke(playbackClient, proxy)
+                }
+            }
         } catch (_: Exception) {}
     }
 
-    override fun onDestroy() { running = false; try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}; super.onDestroy() }
+    override fun onDestroy() {
+        running = false
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        super.onDestroy()
+    }
     override fun onBind(intent: Intent?): IBinder? = null
 }
