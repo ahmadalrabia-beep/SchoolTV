@@ -21,7 +21,8 @@ object TvUiBuilder {
     fun build(ctx: Context, appVersion: String, serverUrl: String, savedName: String): TvViews {
         val root = FrameLayout(ctx); SchoolTheme.applyLiveGradient(root)
         val waitLayout = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = if (serverUrl.isEmpty()) View.VISIBLE else View.GONE }
-        val ipBannerText = SchoolTheme.makeBadge(ctx, "IP الشاشة:  " + TvNetwork.getDeviceIP(), "#0F172A", 38f)
+               val ipBannerText = SchoolTheme.makeBadge(ctx, "الجهاز: ${TvNetwork.getRealDeviceName(ctx)}\nIP: ${TvNetwork.getDeviceIP()}  |  MAC: ${TvNetwork.getDeviceMac(ctx)}", "#0F172A", 24f)
+
         waitLayout.addView(SchoolTheme.makeBadge(ctx, "مدرسة دار الحكمة الثانوية بالقطيف ($appVersion)", "#1E3A8A", 24f))
         waitLayout.addView(TextView(ctx).apply { text = "جاري البحث التلقائي عن سيرفر المدرسة للربط..."; textSize = 24f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(20, 25, 20, 25) })
         waitLayout.addView(ipBannerText)
