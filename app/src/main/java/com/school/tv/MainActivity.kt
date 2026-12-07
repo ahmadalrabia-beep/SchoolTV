@@ -1,5 +1,6 @@
 package com.school.tv
 
+import android.app.KeyguardManager
 import android.content.*
 import android.graphics.Color
 import android.net.Uri
@@ -16,7 +17,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v7.0"
+    private val appVersion = "v7.1"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
@@ -25,7 +26,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            try { (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).requestDismissKeyguard(this, null) } catch (_: Exception) {}
+        }
         SchoolTheme.initTTS(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
@@ -56,14 +62,13 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }
 
     private fun handleIntent(i: Intent?) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val url = getSharedPreferences("SchoolTV", MODE_PRIVATE).getString("serverUrl", "") ?: ""
         if (url.isEmpty()) { countDown?.cancel(); player?.stop(); hideAll(); ui.waitLayout.visibility = View.VISIBLE; return }
         if (i?.getBooleanExtra("force_render", false) == true) {
             val mode = i.getStringExtra("mode") ?: "idle"
             val dur = i.getIntExtra("duration", 0)
             ui.msgBadge.text = if (mode == "emergency") "🚨 تنبيه طوارئ عاجل من إدارة المدرسة" else "📢 تنبيه وارد من: ${i.getStringExtra("sender") ?: "إدارة المدرسة"}"
-            if (mode == "idle") window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             countDown?.cancel(); player?.stop(); hideAll()
             MediaRenderer.render(mode, i.getStringExtra("content") ?: "", i.getStringExtra("audio") ?: "", url, ui.idleLayout, ui.msgLayout, ui.msgText, ui.imageView, ui.playerView, WebView(this), player)
             if (mode != "idle" && mode != "emergency" && dur > 0) startCountdown(dur)
@@ -78,7 +83,7 @@ class MainActivity : AppCompatActivity() {
                 ui.timerText.text = String.format(Locale.US, "⏳ ينتهي العرض تلقائياً خلال: %02d:%02d", s / 60, s % 60)
                 ui.timerBar.progress = s
             }
-            override fun onFinish() { player?.stop(); hideAll(); ui.idleLayout.visibility = View.VISIBLE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            override fun onFinish() { player?.stop(); hideAll(); ui.idleLayout.visibility = View.VISIBLE }
         }.start()
     }
 
