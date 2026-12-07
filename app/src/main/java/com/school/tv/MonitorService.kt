@@ -7,6 +7,7 @@ import android.net.wifi.WifiManager
 import android.os.*
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
+import java.net.URLEncoder
 import kotlin.concurrent.thread
 
 class MonitorService : Service() {
@@ -15,7 +16,7 @@ class MonitorService : Service() {
     private var failCount = 0
     private var wasInYouTube = false
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
+    private var wifiLock: WifiManager.WakeLock? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate() {
@@ -31,9 +32,11 @@ class MonitorService : Service() {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
         val notif = NotificationCompat.Builder(this, "school_tv")
-            .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة في الخلفية...")
+            .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة...")
             .setSmallIcon(android.R.drawable.ic_media_play).build()
         startForeground(1, notif)
+
+        val macEncoded = URLEncoder.encode(TvNetwork.getDeviceMac(this), "UTF-8")
 
         thread {
             while (running) {
@@ -43,18 +46,18 @@ class MonitorService : Service() {
                     val classId = prefs.getInt("classId", 1)
 
                     if (serverUrl.isEmpty()) {
-                        TvNetwork.autoDiscoverServer { newUrl, newId, newName ->
+                        TvNetwork.autoDiscoverServer(this) { newUrl, newId, newName ->
                             prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).putLong("lastOkTime", System.currentTimeMillis()).apply()
                             sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                         }
-                        Thread.sleep(5000); continue
+                        Thread.sleep(4000); continue
                     }
 
                     if (!serverUrl.endsWith(":8090")) {
                         serverUrl = "http://" + serverUrl.removePrefix("http://").substringBefore(":") + ":8090"
                         prefs.edit().putString("serverUrl", serverUrl).apply()
                     }
-                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&check=1")
+                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&check=1")
                     if (res == "UNREGISTERED") {
                         prefs.edit().clear().apply()
                         sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
@@ -67,7 +70,7 @@ class MonitorService : Service() {
                         val audio = obj.optString("audio", "").trim()
                         val duration = obj.optInt("duration", 0)
                         val sender = obj.optString("sender", "إدارة المدرسة")
-                        prefs.edit().putString("lastName", obj.getString("name")).putLong("lastOkTime", System.currentTimeMillis()).apply()
+                        prefs.edit().putInt("classId", obj.getInt("id")).putString("lastName", obj.getString("name")).putLong("lastOkTime", System.currentTimeMillis()).apply()
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
@@ -91,10 +94,10 @@ class MonitorService : Service() {
                         }
                     }
                 } catch (_: Exception) {
-                    if (++failCount >= 12) {
+                    if (++failCount >= 10) {
                         failCount = 0
                         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
-                        TvNetwork.autoDiscoverServer { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
+                        TvNetwork.autoDiscoverServer(this) { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
                     }
                 }
                 Thread.sleep(1000)
