@@ -16,7 +16,7 @@ class MonitorService : Service() {
     private var failCount = 0
     private var wasInYouTube = false
     private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate() {
