@@ -17,7 +17,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v7.2"
+    private val appVersion = "v7.5"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
@@ -26,7 +26,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -62,12 +61,13 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }
 
     private fun handleIntent(i: Intent?) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val url = getSharedPreferences("SchoolTV", MODE_PRIVATE).getString("serverUrl", "") ?: ""
         if (url.isEmpty()) { countDown?.cancel(); player?.stop(); hideAll(); ui.waitLayout.visibility = View.VISIBLE; return }
         if (i?.getBooleanExtra("force_render", false) == true) {
             val mode = i.getStringExtra("mode") ?: "idle"
             val dur = i.getIntExtra("duration", 0)
+            if (mode == "idle") window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ui.msgBadge.text = if (mode == "emergency") "🚨 تنبيه طوارئ عاجل من إدارة المدرسة" else "📢 تنبيه وارد من: ${i.getStringExtra("sender") ?: "إدارة المدرسة"}"
             countDown?.cancel(); player?.stop(); hideAll()
             MediaRenderer.render(mode, i.getStringExtra("content") ?: "", i.getStringExtra("audio") ?: "", url, ui.idleLayout, ui.msgLayout, ui.msgText, ui.imageView, ui.playerView, WebView(this), player)
@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
                 ui.timerText.text = String.format(Locale.US, "⏳ ينتهي العرض تلقائياً خلال: %02d:%02d", s / 60, s % 60)
                 ui.timerBar.progress = s
             }
-            override fun onFinish() { player?.stop(); hideAll(); ui.idleLayout.visibility = View.VISIBLE }
+            override fun onFinish() { player?.stop(); hideAll(); ui.idleLayout.visibility = View.VISIBLE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }.start()
     }
 
@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
                     if (ui.waitLayout.visibility != View.VISIBLE) { hideAll(); ui.waitLayout.visibility = View.VISIBLE }
                 } else {
                     ui.classNameText.text = "🏫 " + (prefs.getString("lastName", TvNetwork.getRealDeviceName(this@MainActivity)) ?: "")
-                    val on = (System.currentTimeMillis() - prefs.getLong("lastOkTime", 0L)) < 20000L
+                    val on = (System.currentTimeMillis() - prefs.getLong("lastOkTime", 0L)) < 35000L
                     ui.statusTipText.text = if (on) "● متصل بسيرفر دار الحكمة ($appVersion)" else "⚠ السيرفر غير متصل — جاري إعادة المحاولة ($appVersion)"
                     ui.statusTipText.setTextColor(Color.parseColor(if (on) "#4ADE80" else "#F87171"))
                 }
