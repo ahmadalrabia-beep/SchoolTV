@@ -16,6 +16,7 @@ class MonitorService : Service() {
     private var failCount = 0
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var screenWakeLock: PowerManager.WakeLock? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate() {
@@ -60,6 +61,7 @@ class MonitorService : Service() {
                     if (res == "UNREGISTERED") {
                         prefs.edit().clear().apply()
                         OverlayPopup.dismiss(this)
+                        releaseScreenAndSource()
                         sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                     } else {
                         failCount = 0
@@ -72,9 +74,10 @@ class MonitorService : Service() {
                         val sender = obj.optString("sender", "إدارة المدرسة")
                         val srvTime = obj.optLong("server_time", System.currentTimeMillis())
                         val offset = srvTime - System.currentTimeMillis()
+                        val activeId = obj.getInt("id")
 
                         prefs.edit()
-                            .putInt("classId", obj.getInt("id"))
+                            .putInt("classId", activeId)
                             .putString("lastName", obj.getString("name"))
                             .putLong("timeOffset", offset)
                             .putLong("lastOkTime", System.currentTimeMillis())
@@ -82,42 +85,43 @@ class MonitorService : Service() {
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
-                            wakeUpScreenAndDismissDream()
-
-                            if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
+                            if (mode == "idle" || mode == "error") {
                                 OverlayPopup.dismiss(this)
-                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
+                                releaseScreenAndSource()
                             } else {
-                                OverlayPopup.show(this, mode, content, audio, duration, sender, serverUrl)
-                                val showIntent = Intent(this, MainActivity::class.java).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                    putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
+                                wakeUpAndGrabSource()
+                                if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
+                                    OverlayPopup.dismiss(this)
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK) })
+                                } else {
+                                    OverlayPopup.show(this, mode, content, audio, duration, sender, serverUrl, activeId)
                                 }
-                                try { startActivity(showIntent) } catch (_: Exception) {}
-                                sendBroadcast(Intent("com.school.tv.RENDER").apply {
-                                    setPackage(packageName); putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
-                                })
                             }
+                            sendBroadcast(Intent("com.school.tv.RENDER").apply {
+                                setPackage(packageName); putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
+                            })
                         }
                     }
                 } catch (_: Exception) {
-                    if (++failCount >= 5) {
+                    if (++failCount >= 6) {
                         failCount = 0
                         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
                         TvNetwork.autoDiscoverServer(this) { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
                     }
                 }
-                Thread.sleep(1000)
+                Thread.sleep(1500)
             }
         }
     }
 
     @Suppress("DEPRECATION")
-    private fun wakeUpScreenAndDismissDream() {
+    private fun wakeUpAndGrabSource() {
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::DismissDream")
-            wl.acquire(10000L)
+            if (screenWakeLock?.isHeld != true) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                screenWakeLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "SchoolTV::ActiveAlert")
+                screenWakeLock?.acquire()
+            }
         } catch (_: Exception) {}
         try { sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)) } catch (_: Exception) {}
         try {
@@ -133,9 +137,17 @@ class MonitorService : Service() {
         } catch (_: Exception) {}
     }
 
+    private fun releaseScreenAndSource() {
+        try {
+            if (screenWakeLock?.isHeld == true) screenWakeLock?.release()
+            screenWakeLock = null
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
         running = false
         OverlayPopup.dismiss(this)
+        releaseScreenAndSource()
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
         try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
         super.onDestroy()
