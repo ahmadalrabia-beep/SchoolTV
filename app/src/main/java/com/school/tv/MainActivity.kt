@@ -17,7 +17,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
-    private val appVersion = "v7.5"
+    private val appVersion = "v7.8"
     private lateinit var ui: TvViews
     private var player: ExoPlayer? = null
     private var countDown: CountDownTimer? = null
@@ -56,6 +56,14 @@ class MainActivity : AppCompatActivity() {
             onUnbind = { prefs.edit().clear().apply(); handler.post { countDown?.cancel(); player?.stop(); hideAll(); ui.waitLayout.visibility = View.VISIBLE } }
         )
         startClock(); handleIntent(intent)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS || (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && event?.isLongPress == true)) {
+            LauncherHelper.showAdminMenu(this)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }
