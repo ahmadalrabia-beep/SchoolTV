@@ -5,6 +5,7 @@ import android.content.*
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.*
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -36,6 +37,9 @@ class MonitorService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play).build()
         startForeground(1, notif)
 
+        // إحضار التطبيق للمقدمة فور تشغيل الخدمة لضمان الظهور بعد إعادة تشغيل البوكس
+        bringClockToFront()
+
         val macEncoded = URLEncoder.encode(TvNetwork.getDeviceMac(this), "UTF-8")
 
         thread {
@@ -62,7 +66,7 @@ class MonitorService : Service() {
                         prefs.edit().clear().apply()
                         OverlayPopup.dismiss(this)
                         releaseScreenAndSource()
-                        sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
+                        bringClockToFront()
                     } else {
                         failCount = 0
                         val obj = JSONObject(res)
@@ -88,6 +92,7 @@ class MonitorService : Service() {
                             if (mode == "idle" || mode == "error") {
                                 OverlayPopup.dismiss(this)
                                 releaseScreenAndSource()
+                                bringClockToFront()
                             } else {
                                 wakeUpAndGrabSource()
                                 if (mode == "live" && (content.contains("youtube.com") || content.contains("youtu.be"))) {
@@ -97,9 +102,6 @@ class MonitorService : Service() {
                                     OverlayPopup.show(this, mode, content, audio, duration, sender, serverUrl, activeId)
                                 }
                             }
-                            sendBroadcast(Intent("com.school.tv.RENDER").apply {
-                                setPackage(packageName); putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
-                            })
                         }
                     }
                 } catch (_: Exception) {
@@ -112,6 +114,19 @@ class MonitorService : Service() {
                 Thread.sleep(1500)
             }
         }
+    }
+
+    private fun bringClockToFront() {
+        try {
+            val showIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
+            }
+            startActivity(showIntent)
+            sendBroadcast(Intent("com.school.tv.RENDER").apply {
+                setPackage(packageName); putExtra("force_render", true); putExtra("mode", "idle"); putExtra("content", "")
+            })
+        } catch (_: Exception) {}
     }
 
     @Suppress("DEPRECATION")
@@ -132,6 +147,10 @@ class MonitorService : Service() {
                     val cbClass = Class.forName("android.hardware.hdmi.HdmiPlaybackClient\$OneTouchPlayCallback")
                     val proxy = java.lang.reflect.Proxy.newProxyInstance(cbClass.classLoader, arrayOf(cbClass)) { _, _, _ -> null }
                     playbackClient.javaClass.getMethod("oneTouchPlay", cbClass).invoke(playbackClient, proxy)
+                    try {
+                        playbackClient.javaClass.getMethod("sendKeyEvent", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                            .invoke(playbackClient, KeyEvent.KEYCODE_HOME, true)
+                    } catch (_: Exception) {}
                 }
             }
         } catch (_: Exception) {}
