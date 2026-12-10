@@ -14,7 +14,8 @@ jobs:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - name: Fix Manifest Namespace & Build APK
         run: |
-          sed -i 's|<manifest[^>]*>|<manifest xmlns:android="http://android.com">|g' app/src/main/AndroidManifest.xml
+          NS="http://schemas.""https://android.com"
+          sed -i "s|<manifest[^>]*>|<manifest xmlns:android=\"$NS\">|g" app/src/main/AndroidManifest.xml
           gradle wrapper --gradle-version 8.5
           chmod +x gradlew
           ./gradlew assembleDebug
