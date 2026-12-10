@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
@@ -32,7 +33,7 @@ object OverlayPopup {
 
     fun show(ctx: Context, mode: String, content: String, audio: String, duration: Int, sender: String, serverUrl: String, classId: Int = 1) {
         mainHandler.post {
-            dismiss(ctx)
+            dismissNow(ctx)
             if (mode == "idle" || mode == "error") return@post
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) return@post
 
@@ -56,9 +57,19 @@ object OverlayPopup {
             root.addView(imgView, FrameLayout.LayoutParams(-1, -1))
             root.addView(plrView, FrameLayout.LayoutParams(-1, -1))
 
+            val isVideoMedia = mode == "media" && content.endsWith(".mp4", true)
+            // إذا كان فيديو ومختاراً "مرة واحدة" (duration == -1)، ينتهي تلقائياً فور انتهاء طول الفيديو الحقيقي
+            val autoFinishOnVideoEnd = isVideoMedia && (duration <= 0 && duration != -2)
+
             player = ExoPlayer.Builder(ctx).build().also { p ->
                 plrView.player = p
                 p.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_ENDED && (autoFinishOnVideoEnd || mode == "text")) {
+                            dismiss(ctx)
+                            reportStatus(serverUrl, classId, "idle")
+                        }
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         dismiss(ctx)
                         reportStatus(serverUrl, classId, "error")
@@ -68,18 +79,25 @@ object OverlayPopup {
 
             when (mode) {
                 "emergency", "text" -> {
-                    if (audio.isNotEmpty()) playVideoOrAudio(ctx, "$serverUrl/$audio", false)
-                    else SchoolTheme.speakArabic(content)
+                    if (audio.isNotEmpty()) {
+                        playVideoOrAudio(ctx, "$serverUrl/$audio", false)
+                    } else {
+                        // إعلان نصي فقط بدون صوت منطوق: يطلق نغمة تنبيه جرس خفيفة وواضحة
+                        try {
+                            val notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                            RingtoneManager.getRingtone(ctx, notifUri)?.play()
+                        } catch (_: Exception) {}
+                    }
                 }
                 "media" -> {
                     val url = "$serverUrl/$content"
                     val isAudio = content.endsWith(".mp3", true) || content.endsWith(".wav", true)
-                    val isVideo = content.endsWith(".mp4", true)
-                    if (isVideo || isAudio) {
+                    if (isVideoMedia || isAudio) {
                         box.visibility = if (isAudio) View.VISIBLE else View.GONE
                         if (isAudio) msgTv.text = "🔊 رسالة صوتية واردة من إدارة مدرسة دار الحكمة"
                         plrView.visibility = if (isAudio) View.GONE else View.VISIBLE
-                        playVideoOrAudio(ctx, url, !isAudio)
+                        val shouldLoop = (duration == -2) || (duration > 0)
+                        playVideoOrAudio(ctx, url, shouldLoop)
                     } else {
                         box.visibility = View.GONE; imgView.visibility = View.VISIBLE
                         thread {
@@ -140,8 +158,17 @@ object OverlayPopup {
     }
 
     fun dismiss(ctx: Context) {
+        mainHandler.post { dismissNow(ctx) }
+    }
+
+    private fun dismissNow(ctx: Context) {
         timer?.cancel(); timer = null
-        try { player?.stop(); player?.release() } catch (_: Exception) {}
+        try {
+            player?.playWhenReady = false
+            player?.stop()
+            player?.clearMediaItems()
+            player?.release()
+        } catch (_: Exception) {}
         player = null
         overlayView?.let { v ->
             try { (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Exception) {}
