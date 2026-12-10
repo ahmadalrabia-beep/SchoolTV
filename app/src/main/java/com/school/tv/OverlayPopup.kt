@@ -28,6 +28,7 @@ object OverlayPopup {
     private var overlayView: View? = null
     private var player: ExoPlayer? = null
     private var timer: CountDownTimer? = null
+    private var slideRunnable: Runnable? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var playCount = 0
     private var targetRepeats = 1
@@ -96,7 +97,6 @@ object OverlayPopup {
                     }
                 })
             }
-
             when (mode) {
                 "emergency", "text" -> {
                     if (audio.isNotEmpty() && audio != "chime") {
@@ -109,17 +109,36 @@ object OverlayPopup {
                     }
                 }
                 "media" -> {
-                    val url = "$serverUrl/$cleanContent"
                     if (isVideoMedia || isAudioMedia) {
+                        val url = "$serverUrl/$cleanContent"
                         box.visibility = if (isAudioMedia) View.VISIBLE else View.GONE
                         if (isAudioMedia) msgTv.text = "🔊 رسالة صوتية واردة من إدارة مدرسة دار الحكمة"
                         plrView.visibility = if (isAudioMedia) View.GONE else View.VISIBLE
                         playVideoOrAudio(ctx, url, false)
                     } else {
                         box.visibility = View.GONE; imgView.visibility = View.VISIBLE
-                        thread {
-                            val p = MediaCache.getLocalOrDownload(ctx, url)
-                            mainHandler.post { Glide.with(ctx).load(if (p.startsWith("/")) File(p) else p).into(imgView) }
+                        val images = cleanContent.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+                        if (images.size <= 1) {
+                            val url = "$serverUrl/${images.firstOrNull() ?: cleanContent}"
+                            thread {
+                                val p = MediaCache.getLocalOrDownload(ctx, url)
+                                mainHandler.post { Glide.with(ctx).load(if (p.startsWith("/")) File(p) else p).into(imgView) }
+                            }
+                        } else {
+                            var idx = 0
+                            val r = object : Runnable {
+                                override fun run() {
+                                    val imgRel = images[idx % images.size]
+                                    idx++
+                                    thread {
+                                        val p = MediaCache.getLocalOrDownload(ctx, "$serverUrl/$imgRel")
+                                        mainHandler.post { Glide.with(ctx).load(if (p.startsWith("/")) File(p) else p).into(imgView) }
+                                    }
+                                    mainHandler.postDelayed(this, 7000L)
+                                }
+                            }
+                            slideRunnable = r
+                            mainHandler.post(r)
                         }
                     }
                 }
@@ -176,6 +195,8 @@ object OverlayPopup {
     fun dismiss(ctx: Context) { mainHandler.post { dismissNow(ctx) } }
 
     private fun dismissNow(ctx: Context) {
+        try { slideRunnable?.let { mainHandler.removeCallbacks(it) } } catch (_: Exception) {}
+        slideRunnable = null
         try { timer?.cancel() } catch (_: Exception) {}
         timer = null
         try {
