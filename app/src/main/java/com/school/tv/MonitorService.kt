@@ -37,7 +37,6 @@ class MonitorService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play).build()
         startForeground(1, notif)
 
-        // إحضار التطبيق للمقدمة فور تشغيل الخدمة لضمان الظهور بعد إعادة تشغيل البوكس
         bringClockToFront()
 
         val macEncoded = URLEncoder.encode(TvNetwork.getDeviceMac(this), "UTF-8")
@@ -54,7 +53,7 @@ class MonitorService : Service() {
                             prefs.edit().putString("serverUrl", newUrl).putInt("classId", newId).putString("className", newName).putLong("lastOkTime", System.currentTimeMillis()).apply()
                             sendBroadcast(Intent("com.school.tv.RENDER").setPackage(packageName))
                         }
-                        Thread.sleep(6000); continue
+                        Thread.sleep(5000); continue
                     }
 
                     if (!serverUrl.endsWith(":8090")) {
@@ -89,7 +88,10 @@ class MonitorService : Service() {
 
                         if (updated != lastUpdated) {
                             lastUpdated = updated
-                            if (mode == "idle" || mode == "error") {
+                            if (mode == "update_apk") {
+                                OverlayPopup.dismiss(this)
+                                AppUpdater.downloadAndInstall(this, "$serverUrl/$content")
+                            } else if (mode == "idle" || mode == "error") {
                                 OverlayPopup.dismiss(this)
                                 releaseScreenAndSource()
                                 bringClockToFront()
@@ -105,13 +107,13 @@ class MonitorService : Service() {
                         }
                     }
                 } catch (_: Exception) {
-                    if (++failCount >= 6) {
+                    if (++failCount >= 10) {
                         failCount = 0
                         val prefs = getSharedPreferences("SchoolTV", MODE_PRIVATE)
                         TvNetwork.autoDiscoverServer(this) { u, id, n -> prefs.edit().putString("serverUrl", u).putInt("classId", id).putString("className", n).apply() }
                     }
                 }
-                Thread.sleep(1500)
+                Thread.sleep(500)
             }
         }
     }
