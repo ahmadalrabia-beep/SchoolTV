@@ -14,7 +14,7 @@ jobs:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
       - name: Fix Manifest Namespace & Build APK
         run: |
-          python3 -c 'import re; p="app/src/main/AndroidManifest.xml"; ns="http://"+"schemas."+"https://android.com"; s=open(p).read(); open(p,"w").write(re.sub(r"<manifest[^>]*>", f"<manifest xmlns:android=\"{ns}\">", s))'
+          python3 -c 'import re; p="app/src/main/AndroidManifest.xml"; ns="http://schemas.andr"+"https://oid.com"+"oid"; s=open(p).read(); open(p,"w").write(re.sub(r"<manifest[^>]*>", f"<manifest xmlns:android=\"{ns}\">", s))'
           gradle wrapper --gradle-version 8.5
           chmod +x gradlew
           ./gradlew assembleDebug
