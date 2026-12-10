@@ -18,6 +18,7 @@ class MonitorService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var screenWakeLock: PowerManager.WakeLock? = null
+    private val screenReceiver = BootReceiver()
 
     @Suppress("DEPRECATION")
     override fun onCreate() {
@@ -36,6 +37,12 @@ class MonitorService : Service() {
             .setContentTitle("مدرسة دار الحكمة الثانوية").setContentText("متصل بسيرفر المدرسة...")
             .setSmallIcon(android.R.drawable.ic_media_play).build()
         startForeground(1, notif)
+
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        registerReceiver(screenReceiver, screenFilter)
 
         bringClockToFront()
 
@@ -60,7 +67,7 @@ class MonitorService : Service() {
                         serverUrl = "http://" + serverUrl.removePrefix("http://").substringBefore(":") + ":8090"
                         prefs.edit().putString("serverUrl", serverUrl).apply()
                     }
-                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&ver=v8.2&check=1")
+                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&ver=v8.3&check=1")
                     if (res == "UNREGISTERED") {
                         prefs.edit().clear().apply()
                         OverlayPopup.dismiss(this)
@@ -151,7 +158,9 @@ class MonitorService : Service() {
                     playbackClient.javaClass.getMethod("oneTouchPlay", cbClass).invoke(playbackClient, proxy)
                     try {
                         playbackClient.javaClass.getMethod("sendKeyEvent", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-                            .invoke(playbackClient, KeyEvent.KEYCODE_HOME, true)
+                            .invoke(playbackClient, KeyEvent.KEYCODE_TV_INPUT_HDMI_1, true)
+                        playbackClient.javaClass.getMethod("sendKeyEvent", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                            .invoke(playbackClient, KeyEvent.KEYCODE_TV_INPUT_HDMI_1, false)
                     } catch (_: Exception) {}
                 }
             }
@@ -167,11 +176,12 @@ class MonitorService : Service() {
 
     override fun onDestroy() {
         running = false
-        OverlayPopup.dismiss(this)
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         releaseScreenAndSource()
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
         try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
