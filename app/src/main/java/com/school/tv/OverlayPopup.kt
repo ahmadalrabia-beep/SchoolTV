@@ -1,7 +1,6 @@
 package com.school.tv
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -30,6 +29,8 @@ object OverlayPopup {
     private var player: ExoPlayer? = null
     private var timer: CountDownTimer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var playCount = 0
+    private var targetRepeats = 1
 
     fun show(ctx: Context, mode: String, content: String, audio: String, duration: Int, sender: String, serverUrl: String, classId: Int = 1) {
         mainHandler.post {
@@ -57,17 +58,36 @@ object OverlayPopup {
             root.addView(imgView, FrameLayout.LayoutParams(-1, -1))
             root.addView(plrView, FrameLayout.LayoutParams(-1, -1))
 
-            val isVideoMedia = mode == "media" && content.endsWith(".mp4", true)
-            // إذا كان فيديو ومختاراً "مرة واحدة" (duration == -1)، ينتهي تلقائياً فور انتهاء طول الفيديو الحقيقي
-            val autoFinishOnVideoEnd = isVideoMedia && (duration <= 0 && duration != -2)
+            var cleanContent = content.trim()
+            targetRepeats = 1
+            if (cleanContent.contains("#repeat=")) {
+                val parts = cleanContent.split("#repeat=")
+                cleanContent = parts[0]
+                targetRepeats = parts.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+            }
+            playCount = 0
+
+            val isVideoMedia = mode == "media" && cleanContent.endsWith(".mp4", true)
+            val isAudioMedia = mode == "media" && (cleanContent.endsWith(".mp3", true) || cleanContent.endsWith(".wav", true))
 
             player = ExoPlayer.Builder(ctx).build().also { p ->
                 plrView.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_ENDED && (autoFinishOnVideoEnd || mode == "text")) {
-                            dismiss(ctx)
-                            reportStatus(serverUrl, classId, "idle")
+                        if (state == Player.STATE_ENDED) {
+                            if (isVideoMedia || isAudioMedia) {
+                                playCount++
+                                if (playCount < targetRepeats) {
+                                    p.seekTo(0)
+                                    p.play()
+                                } else {
+                                    dismiss(ctx)
+                                    reportStatus(serverUrl, classId, "idle")
+                                }
+                            } else if (mode == "text" && duration <= 0) {
+                                dismiss(ctx)
+                                reportStatus(serverUrl, classId, "idle")
+                            }
                         }
                     }
                     override fun onPlayerError(error: PlaybackException) {
@@ -79,10 +99,9 @@ object OverlayPopup {
 
             when (mode) {
                 "emergency", "text" -> {
-                    if (audio.isNotEmpty()) {
+                    if (audio.isNotEmpty() && audio != "chime") {
                         playVideoOrAudio(ctx, "$serverUrl/$audio", false)
                     } else {
-                        // إعلان نصي فقط بدون صوت منطوق: يطلق نغمة تنبيه جرس خفيفة وواضحة
                         try {
                             val notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                             RingtoneManager.getRingtone(ctx, notifUri)?.play()
@@ -90,14 +109,12 @@ object OverlayPopup {
                     }
                 }
                 "media" -> {
-                    val url = "$serverUrl/$content"
-                    val isAudio = content.endsWith(".mp3", true) || content.endsWith(".wav", true)
-                    if (isVideoMedia || isAudio) {
-                        box.visibility = if (isAudio) View.VISIBLE else View.GONE
-                        if (isAudio) msgTv.text = "🔊 رسالة صوتية واردة من إدارة مدرسة دار الحكمة"
-                        plrView.visibility = if (isAudio) View.GONE else View.VISIBLE
-                        val shouldLoop = (duration == -2) || (duration > 0)
-                        playVideoOrAudio(ctx, url, shouldLoop)
+                    val url = "$serverUrl/$cleanContent"
+                    if (isVideoMedia || isAudioMedia) {
+                        box.visibility = if (isAudioMedia) View.VISIBLE else View.GONE
+                        if (isAudioMedia) msgTv.text = "🔊 رسالة صوتية واردة من إدارة مدرسة دار الحكمة"
+                        plrView.visibility = if (isAudioMedia) View.GONE else View.VISIBLE
+                        playVideoOrAudio(ctx, url, false)
                     } else {
                         box.visibility = View.GONE; imgView.visibility = View.VISIBLE
                         thread {
@@ -107,9 +124,8 @@ object OverlayPopup {
                     }
                 }
                 "live" -> {
-                    val clean = content.trim()
-                    val isRadio = clean.endsWith("#radio")
-                    val streamUrl = if (isRadio) clean.removeSuffix("#radio") else clean
+                    val isRadio = cleanContent.endsWith("#radio")
+                    val streamUrl = if (isRadio) cleanContent.removeSuffix("#radio") else cleanContent
                     if (isRadio) {
                         msgTv.text = "🎙 إذاعة مدرسية حية الآن\nيرجى الاستماع للتوجيهات الواردة..."
                     } else {
@@ -120,7 +136,7 @@ object OverlayPopup {
                 }
             }
 
-            if (duration > 0 && mode != "emergency") {
+            if (duration > 0 && mode != "emergency" && !isVideoMedia && !isAudioMedia) {
                 val timerTv = TextView(ctx).apply { textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setBackgroundColor(Color.parseColor("#CC0F172A")); setPadding(20, 12, 20, 12) }
                 root.addView(timerTv, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
                 timer = object : CountDownTimer(duration * 1000L, 1000L) {
@@ -151,28 +167,29 @@ object OverlayPopup {
             val uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
             mainHandler.post {
                 player?.setMediaItem(MediaItem.fromUri(uri))
-                player?.repeatMode = if (loop) ExoPlayer.REPEAT_MODE_ALL else ExoPlayer.REPEAT_MODE_OFF
+                player?.repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
                 player?.prepare(); player?.play()
             }
         }
     }
 
-    fun dismiss(ctx: Context) {
-        mainHandler.post { dismissNow(ctx) }
-    }
+    fun dismiss(ctx: Context) { mainHandler.post { dismissNow(ctx) } }
 
     private fun dismissNow(ctx: Context) {
-        timer?.cancel(); timer = null
+        try { timer?.cancel() } catch (_: Exception) {}
+        timer = null
         try {
-            player?.playWhenReady = false
             player?.stop()
             player?.clearMediaItems()
             player?.release()
         } catch (_: Exception) {}
         player = null
-        overlayView?.let { v ->
-            try { (ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Exception) {}
-        }
+        try {
+            overlayView?.let { v ->
+                val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                wm.removeViewImmediate(v)
+            }
+        } catch (_: Exception) {}
         overlayView = null
     }
 }
