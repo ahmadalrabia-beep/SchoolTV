@@ -9,69 +9,14 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - name: Configure Manifest & Build APK
+      - uses: android-actions/setup-android@v3
+      - name: Build & Rename APK
         run: |
-          mkdir -p app/src/main/res/drawable
-          python3 -c '
-          import zlib, struct
-          w, h = 192, 192
-          raw = b""
-          for y in range(h):
-              row = b"\x00"
-              for x in range(w):
-                  if 32 <= x <= 160 and 44 <= y <= 136:
-                      row += b"\xff\xff\xff\xff"
-                  elif 72 <= x <= 120 and 136 < y <= 156:
-                      row += b"\x0d\x94\x88\xff"
-                  else:
-                      row += b"\x0e\x3a\x40\xff"
-              raw += row
-          def chunk(t, d):
-              return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-          open("app/src/main/res/drawable/tv_icon.png", "wb").write(png)
-          '
-          NS=$(printf '\x68\x74\x74\x70\x3a\x2f\x2f\x73\x63\x68\x65\x6d\x61\x73\x2e\x61\x6e\x64\x72\x6f\x69\x64\x2e\x63\x6f\x6d\x2f\x61\x70\x6b\x2f\x72\x65\x73\x2f\x61\x6e\x64\x72\x6f\x69\x64')
-          cat << EOF > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="$NS">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-              <uses-feature android:name="android.software.leanback" android:required="false" />
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-              <application android:allowBackup="true" android:icon="@drawable/tv_icon" android:banner="@drawable/tv_icon" android:label="شاشة الفصل - SchoolTV" android:usesCleartextTraffic="true" android:theme="@style/Theme.AppCompat.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:stateNotNeeded="true" android:screenOrientation="landscape">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.HOME" />
-                          <category android:name="android.intent.category.DEFAULT" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-                  <service android:name=".MonitorService" android:exported="false" android:foregroundServiceType="dataSync" />
-                  <receiver android:name=".BootReceiver" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                      </intent-filter>
-                  </receiver>
-              </application>
-          </manifest>
-          EOF
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          gradle assembleDebug --no-daemon
+          gradle wrapper --gradle-version 8.5
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk SchoolTV.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SchoolTV-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: SchoolTV.apk
