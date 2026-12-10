@@ -60,7 +60,7 @@ class MonitorService : Service() {
                         serverUrl = "http://" + serverUrl.removePrefix("http://").substringBefore(":") + ":8090"
                         prefs.edit().putString("serverUrl", serverUrl).apply()
                     }
-                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&check=1")
+                    val res = TvNetwork.fetchStatus("$serverUrl/display.php?class=$classId&mac=$macEncoded&ver=v8.2&check=1")
                     if (res == "UNREGISTERED") {
                         prefs.edit().clear().apply()
                         OverlayPopup.dismiss(this)
